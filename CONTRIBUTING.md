@@ -8,15 +8,13 @@ A small correction is a real contribution. [Share a memory](https://github.com/C
 
 ## Run the project
 
-1. Download the standard [Godot 4.8 editor](https://godotengine.org/download/archive/4.8-stable/) and a copy of this repository.
-2. In Godot choose Import, select `game/project.godot` and open it.
-3. Press F5. The main scene is `main_v2.tscn` (combining the v2 interior and movable tables with the York Street exterior). Legacy `trial.tscn` remains in the repo for comparison.
+See [DEVELOPMENT.md](DEVELOPMENT.md) for full local setup, CLI commands, screenshot capture, and desktop build steps.
 
-The v2 interior lives in `venue_v2.gd`, `table_mover.gd`, `floor_plan_v2.gd`, and `camera_poses_v2.gd`, with movement in `walker.gd` and York Street in `york.gd`, `frontages.gd`, and `shops.gd`. The 27 York storefront facade loads from `game/maps/zaphods_27_york_starter.map` at 32 map units per metre. Leave the GLB import mode on Keep File because the street loads it directly.
+Quick start: install the standard [Godot 4.8 editor](https://godotengine.org/download/archive/4.8-stable/), import `game/project.godot`, and press **F5** (`main_v2.tscn` is the main scene). Leave `game/assets/york.glb` set to **Keep File** because `york.gd` loads it directly at runtime.
 
 ## Test a change
 
-From the repository root, after importing, run these commands with Godot on your PATH.
+From the repository root, after importing, run the headless route check with Godot on your `PATH`:
 
 ```sh
 godot --headless --path game --fixed-fps 60 --script res://check_v2.gd
@@ -26,6 +24,4 @@ Walk from the entrance to the stage and back. For a visual change, include a scr
 
 ## Make downloads
 
-[Automated builds and releases](.github/RELEASES.md) explains how to get test downloads, review screenshots and publish a version.
-
-On Linux install matching standard Godot 4.8 export templates, Bash, zip, unzip and sha256sum. Run `tools/build.sh` from the repository root. The three archives and their checksums appear in `dist/`. Keep the credit files with each build. See [itch.io setup](ITCH.md).
+On Linux install matching standard Godot 4.8 export templates, Bash, `zip`, `unzip` and `sha256sum`. Run `tools/build.sh` from the repository root. The three archives and their checksums appear in `dist/`. Keep the credit files with each build.

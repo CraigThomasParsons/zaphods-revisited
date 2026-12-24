@@ -96,15 +96,17 @@ func _draw() -> void:
 	rect_w(0.55, 1.35, 2.85, 3.95, Color("#f7be6d"))
 	rect_w(0.85, 1.75, -4.35, -3.40, Color("#f7be6d"))
 
-	# Front-left Coat Check (now cleanly fills corner since WC stairs go west under BareFax!)
+	# Enclosed front-left Coat Check room w/ pass-through window (facing north lobby)
 	var coat_poly := PackedVector2Array([
 		pt(-5.80, 6.75),
-		pt(-3.20, 6.75),
-		pt(-2.55, 7.40),
-		pt(-2.55, 8.05),
-		pt(-5.80, 8.05),
+		pt(-2.85, 6.75),
+		pt(-2.85, 8.15),
+		pt(-3.65, 8.15),
+		pt(-3.65, 9.45),
+		pt(-5.80, 9.45),
 	])
-	draw_colored_polygon(coat_poly, Color("#99896e"))
+	draw_colored_polygon(coat_poly, Color("#d45a1e"))
+	draw_line(pt(-4.38, 6.75), pt(-3.40, 6.75), Color("#ffd27d"), 3.5)
 
 	# Vestibule partition, ATM & Tickets
 	rect_w(-3.55, -2.85, 8.22, 8.95, Color("#9b6f50"))
@@ -151,17 +153,17 @@ func _draw() -> void:
 	caption(Vector2(lx, 298), "• Raised Holodeck (+0.54 m) + 3 Step-Up Booth bays")
 	caption(Vector2(lx, 326), "• 2 round red-banded pillars, porthole screen, striped stage")
 
-	caption(Vector2(lx, 376), "VIEW SHORTCUTS & TABLE CONTROLS", 18, Color("#82ead9"))
+	caption(Vector2(lx, 376), "VIEW SHORTCUTS (PRESS KEY)", 18, Color("#82ead9"))
 	var labels := [
-		"1  Lobby, Bar Bend & WC       7  Market Square Approach",
-		"2  Holodeck (default.jpg)     8  Arrival at 27 York",
-		"3  Raised Bar Bulge           9  Storefront Across Street",
-		"4  Stage Looking Back         0  York Street Block",
-		"5  Dance Floor & Pillars      F3-F7  Neighbouring Shops",
-		"6  DJ Corner Door & Exit      E / R-Click  Move Table",
+		"1  Lobby, Coat Check & WC     6  DJ Corner & Exit",
+		"2  Holodeck (Raised Right)    7  York Street Approach",
+		"3  Raised Bar Deck            8  27 York Arrival",
+		"4  Stage Looking Back         9  Across York Street",
+		"5  Dance Floor & Stage        0  York Street Block",
+		"F3–F7  Neighbouring Shops     T  Tables Menu",
 	]
 	for i in range(labels.size()):
-		caption(Vector2(lx, 408 + i * 26), labels[i], 15, Color("#e2eaf4"))
+		caption(Vector2(lx, 408 + i * 28), labels[i], 15, Color("#e2eaf4"))
 
 	caption(Vector2(lx, 585), "Press F2 to close plan, then click to look", 17, Color("#72eeed"))
 

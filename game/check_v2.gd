@@ -38,6 +38,16 @@ func teleport(world_pos: Vector3) -> void:
 		await physics_frame
 
 
+func press_key(physical_key: Key) -> void:
+	# Push a real key event so input routing between overlays is exercised.
+	var event: InputEventKey = InputEventKey.new()
+	event.physical_keycode = physical_key
+	event.keycode = physical_key
+	event.pressed = true
+	root.push_input(event)
+	await process_frame
+
+
 func walk_toward(target_xz: Vector2, max_steps: int = 420, tol: float = 0.35) -> void:
 	walker.test_mode = true
 	for _step: int in range(max_steps):
@@ -176,6 +186,21 @@ func _run() -> void:
 	check(created != null and (mover.get("tables") as Dictionary).size() == start_count + 1, "Spawned new table via factory")
 	var deleted_ok: bool = bool(mover.call("delete_table", created))
 	check(deleted_ok and (mover.get("tables") as Dictionary).size() == start_count, "Deleted spawned table cleanly")
+	var plan: CanvasItem = scene.find_child("FloorPlanV2", true, false) as CanvasItem
+	await press_key(KEY_F2)
+	check(plan != null and plan.visible, "F2 opens the floor plan")
+	await press_key(KEY_T)
+	check(bool(mover.get("menu_open")) and plan != null and not plan.visible, "Opening the Tables Menu closes the floor plan so its buttons get the mouse")
+	mover.call("spawn_table", "round_cocktail", Vector3(0.0, 0.0, -7.0), 0.0)
+	mover.call("delete_table_by_name", "BarDanceEdgeStadiumTableA")
+	sample_t.position = orig_pos + Vector3(0.5, 0.0, 0.0)
+	await press_key(KEY_BACKSPACE)
+	var reset_tables: Dictionary = mover.get("tables") as Dictionary
+	var manage_list: Node = mover.get("manage_list") as Node
+	check(reset_tables.size() == start_count and reset_tables.has("BarDanceEdgeStadiumTableA") and sample_t.visible and sample_t.position.is_equal_approx(orig_pos), "BackSpace resets all tables while the Tables Menu is open")
+	check(bool(mover.get("menu_open")) and manage_list.get_child_count() == start_count, "Tables Menu stays open and lists the reset tables")
+	await press_key(KEY_T)
+	check(not bool(mover.get("menu_open")), "T closes the Tables Menu")
 
 	if failures.is_empty():
 		print("ALL PUBLIC ZAPHODS V2 CHECKS PASSED!")

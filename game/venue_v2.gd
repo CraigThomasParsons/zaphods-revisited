@@ -51,6 +51,7 @@ var player: CharacterBody3D
 var location: Label
 var hud_panel: ColorRect
 var help_label: Label
+var floor_plan: Node2D
 var hud_visible := true
 var textures := {}
 var materials := {}
@@ -2346,6 +2347,7 @@ func make_hud() -> void:
 	plan.name = "FloorPlanV2"
 	plan.venue = self
 	plan_layer.add_child(plan)
+	floor_plan = plan
 
 func apply_pose(pose_name: String) -> void:
 	if not Views.POSES.has(pose_name):

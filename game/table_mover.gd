@@ -306,6 +306,9 @@ func set_menu_open(open: bool, recapture_mouse := false) -> void:
 	if menu_root:
 		menu_root.visible = open
 	if open:
+		# The floor plan consumes mouse events before GUI controls, so it cannot stay up behind the menu.
+		if venue != null and venue.floor_plan != null:
+			venue.floor_plan.visible = false
 		menu_hovered_name = hovered.name if hovered != null else ""
 		_refresh_manage_list()
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -578,6 +581,9 @@ func _input(event: InputEvent) -> void:
 			set_menu_open(false, true)
 			get_viewport().set_input_as_handled()
 			return
+		if menu_open and event.physical_keycode == KEY_BACKSPACE:
+			reset_all_tables()
+			_refresh_manage_list()
 	if menu_open and event is InputEventKey:
 		# Prevent walking/view-jump shortcuts while Tables Menu is open
 		get_viewport().set_input_as_handled()
@@ -613,7 +619,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			cancel_grab()
 		elif event.physical_keycode == KEY_P:
 			save_layout()
-			show_toast("Saved %d tables to v2/table_layout.json" % tables.size(), 2.2)
+			show_toast("Saved %d table positions" % tables.size(), 2.2)
 		elif event.physical_keycode == KEY_BACKSPACE:
 			reset_all_tables()
 

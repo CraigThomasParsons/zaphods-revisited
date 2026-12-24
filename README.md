@@ -43,6 +43,11 @@ Click inside the window and move your mouse to look around. Hold **W** to walk f
 | --- | --- |
 | Walk forward or backward | W or S |
 | Step left or right | A or D |
+| Sprint | Hold Shift |
+| Move or place a table | E or Right-Click |
+| Rotate a held table | Mouse Wheel, Q or Z |
+| Open the Tables Menu (create / delete) | T |
+| Delete the aimed or held table | Del |
 | Jump to an indoor view | 1 through 6 |
 | See York Street and the entrance | 7, 8, 9 or 0 |
 | Visit the neighbouring storefronts | F3 through F7 |

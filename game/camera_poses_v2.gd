@@ -25,6 +25,27 @@ const KEYS := [
 ]
 
 const POSES := {
+	"wc_corridor": {
+		"file": "wc-1-corridor.png",
+		"feet": Vector3(-8.95, -1.41, 5.55),
+		"yaw_deg": 90.0,
+		"pitch_deg": -2.0,
+		"fov": 78.0,
+	},
+	"wc_mens": {
+		"file": "wc-2-mens.png",
+		"feet": Vector3(-9.95, -1.41, 4.05),
+		"yaw_deg": 12.0,
+		"pitch_deg": -8.0,
+		"fov": 82.0,
+	},
+	"wc_womens": {
+		"file": "wc-3-womens.png",
+		"feet": Vector3(-13.85, -1.41, 4.05),
+		"yaw_deg": -18.0,
+		"pitch_deg": -8.0,
+		"fov": 82.0,
+	},
 	# Inside views (keys 1-6)
 	"lobby": {
 		"file": "01-lobby.png",

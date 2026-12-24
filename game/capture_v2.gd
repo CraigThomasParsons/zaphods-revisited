@@ -9,6 +9,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var scene: Node = load("res://main_v2.tscn").instantiate()
+	scene.persist_table_layout = false
 	root.add_child(scene)
 	for _i in range(6):
 		await process_frame

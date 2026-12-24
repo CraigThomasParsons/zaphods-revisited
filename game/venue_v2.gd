@@ -50,6 +50,7 @@ var location: Label
 var hud_panel: ColorRect
 var help_label: Label
 var hud_visible := true
+var persist_table_layout := true
 var textures := {}
 var materials := {}
 var groups := {}
@@ -72,6 +73,7 @@ func _ready() -> void:
 	make_hud()
 	var mover := TableMover.new()
 	mover.name = "TableMover"
+	mover.persist_layout = persist_table_layout
 	add_child(mover)
 
 # ---------- helpers (compatible with york.gd & frontages.gd) ----------

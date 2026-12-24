@@ -40,6 +40,7 @@ func walk_toward(target_xz: Vector2, max_steps := 420, tol := 0.35) -> void:
 
 func _run() -> void:
 	scene = load("res://main_v2.tscn").instantiate()
+	scene.persist_table_layout = false
 	root.add_child(scene)
 	for _i in range(8):
 		await physics_frame
@@ -118,6 +119,9 @@ func _run() -> void:
 	check(mover != null, "TableMover attached")
 	var tdict: Dictionary = mover.get("tables")
 	check(tdict.size() == 14, "All 14 tables registered as movable (count=%d)" % tdict.size())
+	check(tdict.values().all(func(info: Dictionary) -> bool:
+		return info.node.position.is_equal_approx(info.default_pos) and is_equal_approx(info.node.rotation.y, info.default_yaw)
+	), "Route checks use the original table positions and rotations")
 	var sample_t: Node3D = tdict["BarDanceEdgeStadiumTableA"].node
 	var orig_pos := sample_t.position
 	mover.call("grab", sample_t)

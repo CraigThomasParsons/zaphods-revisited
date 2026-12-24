@@ -1,11 +1,12 @@
 extends Node
 ## Interactive table mover for Zaphod's Walkthrough v2.
 ## Look at any table -> press E or Right-Click to grab -> walk/look to position ->
-## Mouse Wheel or Q/Z to rotate -> E or Right-Click to place (auto-saves to v2/table_layout.json).
+## Mouse Wheel or Q/Z to rotate -> E or Right-Click to place (auto-saves to user://table_layout.json).
 ## X cancels current grab; BackSpace resets all tables to defaults.
 
 const SAVE_PATH := "user://table_layout.json"
 
+var persist_layout := true
 var venue: Node3D
 var tables: Dictionary = {} # node_name -> {node, label, default_pos, default_yaw}
 var hovered: Node3D = null
@@ -24,7 +25,8 @@ var toast_text := ""
 func _ready() -> void:
 	venue = get_parent()
 	_index_tables()
-	_load_layout()
+	if persist_layout:
+		_load_layout()
 	_build_ui()
 
 func _index_tables() -> void:
@@ -148,6 +150,8 @@ func cancel_grab() -> void:
 	show_toast("Cancelled table move", 1.4)
 
 func save_layout() -> void:
+	if not persist_layout:
+		return
 	var data := {}
 	for tname in tables.keys():
 		var t: Node3D = tables[tname].node
@@ -188,7 +192,7 @@ func reset_all_tables() -> void:
 		t.position = info.default_pos
 		t.rotation.y = info.default_yaw
 	var path := ProjectSettings.globalize_path(SAVE_PATH)
-	if FileAccess.file_exists(path):
+	if persist_layout and FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
 	show_toast("Reset all %d tables to default positions" % tables.size(), 2.2)
 

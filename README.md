@@ -33,7 +33,7 @@ You need a computer, a keyboard and a mouse or trackpad. Pick your download abov
 
 These early builds have no verified publisher signature. The Mac app hasn’t been notarized by Apple. If you see a warning, check that you downloaded from [our releases](https://github.com/CraigThomasParsons/zaphods-revisited/releases). [Apple explains Mac warnings here](https://support.apple.com/en-us/102445). If unsure, stop and [ask us for help](https://github.com/CraigThomasParsons/zaphods-revisited/issues/new).
 
-**Linux (x86-64):** Extract the ZIP and run `./Zaphods.x86_64` in that folder. If needed, run `chmod +x Zaphods.x86_64` first.
+**Linux (x86-64)** Extract the ZIP and run `./Zaphods.x86_64` in that folder. If needed, run `chmod +x Zaphods.x86_64` first.
 
 ### Your first minute
 
@@ -43,15 +43,10 @@ Click inside the window and move your mouse to look around. Hold **W** to walk f
 | --- | --- |
 | Walk forward or backward | W or S |
 | Step left or right | A or D |
-| Walk briskly | Hold Shift |
-| Move or place a table | E or Right-Click |
-| Rotate held table | Mouse Wheel, Q or Z |
-| Cancel table move / reset all tables | X / BackSpace |
 | Jump to an indoor view | 1 through 6 |
 | See York Street and the entrance | 7, 8, 9 or 0 |
 | Visit the neighbouring storefronts | F3 through F7 |
 | Show or hide the floor plan | F2 |
-| Show or hide the HUD | H |
 | Free the mouse to close the window | Esc |
 
 On some keyboards, hold **Fn** while pressing a function key.
@@ -60,7 +55,7 @@ On some keyboards, hold **Fn** while pressing a function key.
 
 ## What’s accurate?
 
-This is a work in progress built from memories, photos and estimated measurements. The v2 interior rebuild aligns to the 11.6 m York Street frontage and includes the full-width acoustic drop-tile lounge ceiling, west-descending basement washroom stairs under the neighbouring building, angled coat check, the outward-creeping raised bar deck with spindle drink rail, the Holodeck and three step-up booth bays, the angled DJ booth with its small north-east corner door beside the exit, two red-banded pillars, and the main stage. All 14 tables can be picked up, rotated, and repositioned while walking around, with custom layouts saved automatically. The club frontage draws on the 2007 era, and parts of the surrounding street use 2026 references. The stairs, room sizes and sightlines still need checking. Neighbouring shops are scenery.
+This is a work in progress built from memories, photos and estimated measurements. The interior aims for 2014–2016. The club frontage draws on the 2007 era, and parts of the surrounding street use 2026 references. The stairs, room sizes and sightlines still need checking. Neighbouring shops are scenery.
 
 ## Want to build it with us?
 

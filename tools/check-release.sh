@@ -7,6 +7,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 for platform in Linux Windows macOS; do
   unzip -q "dist/Zaphods-$platform.zip" -d "$tmp/$platform"
+  grep -Fx "config/version=\"$(cat "$tmp/$platform/VERSION.txt")\"" game/project.godot
   for notice in GODOT.txt LICENSE NOTICES.md START.txt; do
     test -s "$tmp/$platform/$notice"
   done

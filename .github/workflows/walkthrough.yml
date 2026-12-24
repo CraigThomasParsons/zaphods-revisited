@@ -3,14 +3,27 @@ on:
   pull_request:
   push:
     branches: [main]
-    tags: ['v*']
   workflow_dispatch:
+    inputs:
+      mirror_latest:
+        description: Upload the latest published GitHub release to itch.io from main
+        type: boolean
+        default: false
+
+# Serialize version selection through publication. Keep every main push queued.
+concurrency:
+  group: walkthrough-${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && 'publish' || github.run_id }}
+  queue: max
 
 permissions:
   contents: read
 
 jobs:
   check:
+    if: inputs.mirror_latest != true
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      publish: ${{ steps.version.outputs.publish }}
     name: Test and package walkthrough
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -19,12 +32,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Check release tag against main and project version
-        if: github.event_name == 'push' && github.ref_type == 'tag'
-        run: |
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          git merge-base --is-ancestor HEAD origin/main
-          grep -Fx "config/version=\"${GITHUB_REF_NAME#v}\"" game/project.godot
+      - name: Select build version
+        id: version
+        run: tools/release-version.sh | tee -a "$GITHUB_OUTPUT"
+      - name: Test automatic version selection
+        run: tools/test-release-version.sh
       - name: Install virtual display and software rendering
         run: |
           sudo apt-get update
@@ -53,7 +65,7 @@ jobs:
 
   release:
     needs: check
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.check.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -64,26 +76,51 @@ jobs:
       - name: Publish the tested packages
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.check.outputs.version }}
         run: |
           sha256sum -c SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Zaphod’s Revisited ${GITHUB_REF_NAME}" --generate-notes \
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Zaphod’s Revisited ${TAG}" --generate-notes \
             --notes "Extract the whole ZIP for your computer. Read START.txt before playing. Windows and Mac builds have no verified publisher signature. The Mac app is not notarized." \
             Zaphods-*.zip SHA256SUMS.txt
 
   itch:
-    needs: release
-    if: vars.ITCH_TARGET != ''
+    needs: [check, release]
+    if: >-
+      !cancelled() && github.ref == 'refs/heads/main' && vars.ITCH_TARGET != '' &&
+      (needs.release.result == 'success' || (github.event_name == 'workflow_dispatch' && inputs.mirror_latest))
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: desktop
-          path: dist
+      - name: Check itch.io connection
+        id: connection
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+        run: |
+          if [[ -z "$BUTLER_API_KEY" ]]; then
+            echo "::warning::itch.io skipped. Add the BUTLER_API_KEY repository secret."
+            echo "No itch.io key configured. See .github/RELEASES.md." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - name: Get the latest published desktop packages
+        if: steps.connection.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          tag=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          if [[ -n "$EXPECTED_VERSION" && "$tag" != "v$EXPECTED_VERSION" ]]; then
+            echo "Latest release changed or is not available yet. Retry the mirror manually." >&2
+            exit 1
+          fi
+          gh release download "$tag" --dir dist --pattern 'Zaphods-*.zip' --pattern SHA256SUMS.txt
+          echo "ITCH_VERSION=${tag#v}" >> "$GITHUB_ENV"
       - name: Install verified itch.io uploader
+        if: steps.connection.outputs.ready == 'true'
         working-directory: ${{ runner.temp }}
         run: |
           curl -fsSL --retry 3 https://broth.itch.zone/butler/linux-amd64/15.26.0/archive/default -o butler.zip
@@ -91,10 +128,11 @@ jobs:
           unzip -q butler.zip
           chmod +x butler
       - name: Upload all three channels
+        if: steps.connection.outputs.ready == 'true'
         env:
           BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
           ITCH_TARGET: ${{ vars.ITCH_TARGET }}
           BUTLER: ${{ runner.temp }}/butler
         run: |
           : "${BUTLER_API_KEY:?Set the BUTLER_API_KEY repository secret}"
-          tools/itch.sh "$ITCH_TARGET" "${GITHUB_REF_NAME#v}"
+          tools/itch.sh "$ITCH_TARGET" "$ITCH_VERSION"

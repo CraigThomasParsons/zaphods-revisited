@@ -8,6 +8,7 @@ var walk_speed: float = 3.6
 var run_speed: float = 5.4
 var test_direction := Vector2.ZERO
 var test_mode := false
+var touch_direction := Vector2.ZERO
 
 func _ready() -> void:
 	floor_snap_length = 0.28
@@ -41,6 +42,8 @@ func _physics_process(delta: float) -> void:
 	var axes := Vector2(key(KEY_D) - key(KEY_A), key(KEY_S) - key(KEY_W))
 	if test_mode:
 		axes = test_direction
+	elif touch_direction != Vector2.ZERO:
+		axes = touch_direction
 	elif Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 		axes = Vector2.ZERO
 	var speed := run_speed if (not test_mode and Input.is_physical_key_pressed(KEY_SHIFT)) else walk_speed

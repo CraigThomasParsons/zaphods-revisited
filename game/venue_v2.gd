@@ -45,6 +45,7 @@ const STAIR_WARM := Color(1.0, 0.72, 0.36)
 const COOL_WHITE := Color(0.78, 0.94, 1.0)
 const GREEN_NEON := Color(0.25, 1.0, 0.48)
 
+var web_controls: JavaScriptObject
 var player: CharacterBody3D
 var location: Label
 var hud_panel: ColorRect
@@ -75,6 +76,28 @@ func _ready() -> void:
 	mover.name = "TableMover"
 	mover.persist_layout = persist_table_layout
 	add_child(mover)
+	if OS.has_feature("web"):
+		web_controls = JavaScriptBridge.create_callback(_web_input)
+		await RenderingServer.frame_post_draw
+		var browser := JavaScriptBridge.get_interface("window")
+		if browser.zaphodsReady != null:
+			browser.zaphodsReady(web_controls)
+
+func _web_input(args: Array) -> void:
+	match args[0]:
+		"jump":
+			if args[1] == "entrance":
+				player.reset_walk()
+			else:
+				apply_pose(args[1])
+		"move":
+			player.touch_direction = Vector2(args[1], args[2]).limit_length()
+		"look":
+			player.rotate_y(-args[1])
+			player.camera.rotation.x = clampf(player.camera.rotation.x - args[2], -1.35, 1.35)
+		"touch":
+			get_node("HUD").hide()
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
 # ---------- helpers (compatible with york.gd & frontages.gd) ----------
 

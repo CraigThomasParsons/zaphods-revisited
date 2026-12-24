@@ -2,6 +2,10 @@
 
 **Take one more walk through 27 York Street, Ottawa.** Start on the sidewalk, head past coat check and find your spot by the stage. Take as long as you like. There’s no score, no timer and no account needed to play.
 
+[**Play in your browser**](https://craigthomasparsons.github.io/zaphods-revisited/) · No installation or account required
+
+Choose **Walk inside** to load the 3D club, or **View screenshots** for five quick views. On a phone, turn sideways, drag the circle to walk and swipe elsewhere to look. Use **Jump to** to visit the bar or dance floor. On a computer, click the scene and use WASD. Press Esc to use the menu.
+
 [**Download for Windows**](https://github.com/CraigThomasParsons/zaphods-revisited/releases/latest/download/Zaphods-Windows.zip) · [**Download for Mac**](https://github.com/CraigThomasParsons/zaphods-revisited/releases/latest/download/Zaphods-macOS.zip) · [Linux](https://github.com/CraigThomasParsons/zaphods-revisited/releases/latest/download/Zaphods-Linux.zip)
 
 ![The Zaphod Beeblebrox sign below BareFax on York Street, seen from the walkthrough](screenshots/11-barefax.png)
@@ -18,7 +22,7 @@ A napkin sketch, a year and a sentence, or a blurry picture with a staircase in 
 
 ## How to play
 
-You need a computer, a keyboard and a mouse or trackpad. Pick your download above. You don’t need GitHub, Godot or any programming tools to play.
+For the downloadable version, use a computer with a keyboard and mouse or trackpad. Pick your download above. You don’t need GitHub, Godot or any programming tools to play.
 
 **Windows (64-bit PC)**
 

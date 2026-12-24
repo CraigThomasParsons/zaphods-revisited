@@ -7,7 +7,7 @@ extends Node3D
 ##      +0.54 = raised bar deck, Holodeck, step-up booths, DJ booth (3 x 0.18 m risers)
 ##      +0.18 = left dance-floor banquette riser
 ##      +0.91 = main stage (3 ft)
-##      -1.28 = basement WC stair landing
+##      -1.44 = basement washroom corridor & washrooms
 ## Ceilings:
 ##   3.08 m continuous 2'x4' acoustic drop-tile ceiling across front & middle lounge (Z: +10.25..-4.40)
 ##   4.30 m dark open club ceiling over dance floor & stage (Z: -4.40..-16.25)
@@ -712,21 +712,8 @@ func build_vestibule_wc_and_coat_check() -> void:
 	for rz: float in [5.16, 6.49]:
 		var wc_rail := deco(g, Vector3(-7.22, 0.22, rz), Vector3(3.05, 0.05, 0.05), flat_material(Color(0.55, 0.72, 0.80)))
 		wc_rail.rotation.z = deg_to_rad(26.8)
-	# Basement Washroom Hallway under neighboring building (X: -10.35..-8.65, Z: +4.45..+7.25, Y: -1.44)
-	box_bounds(g, -10.45, -8.60, -1.80, -1.44, 4.40, 7.30, wc_floor, true, "WCBasementHallFloor")
-	box_bounds(g, -10.45, -8.60, 0.85, 1.05, 4.40, 7.30, wc_wall, true, "WCBasementHallCeiling")
-	box_bounds(g, -10.50, -10.35, -1.50, 0.95, 4.40, 7.30, wc_blue, true, "WCBasementWestWall")
-	box_bounds(g, -10.45, -8.60, -1.50, 0.95, 4.32, 4.45, wc_blue, true, "WCBasementNorthWall")
-	box_bounds(g, -10.45, -8.60, -1.50, 0.95, 7.25, 7.38, wc_blue, true, "WCBasementSouthWall")
-	box_bounds(g, -8.70, -8.58, -1.50, 0.95, 4.40, 5.10, wc_wall, true, "WCBasementEastReturnN")
-	box_bounds(g, -8.70, -8.58, -1.50, 0.95, 6.55, 7.30, wc_wall, true, "WCBasementEastReturnS")
-	# Closed M (Men's) and F (Women's) washroom doors at bottom of stairs under neighboring building (matches sketch + video 6D0f6tAPLW8!)
-	deco(g, Vector3(-10.31, -0.48, 5.20), Vector3(0.06, 1.92, 0.84), flat_material(Color(0.07, 0.07, 0.09)), "WCDoorM")
-	var m_lbl := label3d(g, "M", Vector3(-10.26, -0.10, 5.20), 0.0042, GREEN_NEON)
-	m_lbl.rotation.y = PI / 2.0
-	deco(g, Vector3(-10.31, -0.48, 6.48), Vector3(0.06, 1.92, 0.84), flat_material(Color(0.07, 0.07, 0.09)), "WCDoorF")
-	var f_lbl := label3d(g, "F", Vector3(-10.26, -0.10, 6.48), 0.0042, PINK)
-	f_lbl.rotation.y = PI / 2.0
+	# Corridor, M + F doors on the right-hand wall, and both washroom interiors
+	build_basement_washrooms(g, wc_wall, wc_blue, wc_floor)
 	# Overhead WC doorway frame & glowing sign facing east into the club hallway
 	deco(g, Vector3(X_LEFT + 0.04, 1.18, 5.08), Vector3(0.08, 2.36, 0.08), trim_dark)
 	deco(g, Vector3(X_LEFT + 0.04, 1.18, 6.57), Vector3(0.08, 2.36, 0.08), trim_dark)
@@ -759,6 +746,409 @@ func build_vestibule_wc_and_coat_check() -> void:
 		var px := 1.95 + i * 0.88
 		deco(g, Vector3(px, 1.65, Z_FRONT - 0.12), Vector3(0.56, 0.78, 0.03), trim_dark)
 		deco(g, Vector3(px, 1.65, Z_FRONT - 0.14), Vector3(0.48, 0.70, 0.015), flat_material(poster_cols[(i + 2) % 4]))
+
+# ---------- Basement Washrooms: corridor with M then F doors on the right-hand (north) wall ----------
+# Walking down the WC stairs you face WEST. Both washroom doors sit on the RIGHT (north) wall of the
+# basement corridor: the Men's (big green M, matches video 6D0f6tAPLW8) comes first, the Women's second.
+# Men's interior follows the 2011 clip: blue corridor walls, pale glossy tile with a pale-blue diamond band,
+# light-grey double vanity + wide mirror + wall dispenser on the right, wall-hung urinals with exposed chrome
+# flush valves on the rear wall and right-hand return, posters above them, dark stall partitions on the left,
+# and light square floor tile with dark grout. No photos of the Women's exist: its layout is invented.
+const WC_FL := -1.44 # basement finished floor
+const WC_CL := 0.85 # basement ceiling underside
+const WC_ROOM_Z0 := 0.40 # rear (north) wall face of both washrooms
+const WC_ROOM_Z1 := 4.40 # corridor wall (washroom side)
+const WC_MENS_X0 := -11.90 # men's west face (shared partition)
+const WC_MENS_X1 := -8.82 # men's east face
+const WC_WOMENS_X0 := -15.10 # women's west face
+const WC_WOMENS_X1 := -12.02 # women's east face (shared partition)
+const WC_DOOR_M := Vector2(-10.25, -9.35) # men's door opening (x0, x1) in the corridor wall
+const WC_DOOR_F := Vector2(-14.00, -13.10) # women's door opening (x0, x1)
+
+func wc_mat(color: Color, rough := 0.35, metal := 0.0, energy := 0.0) -> StandardMaterial3D:
+	var id := "wc|%s|%.2f|%.2f|%.2f" % [color.to_html(), rough, metal, energy]
+	if materials.has(id):
+		return materials[id]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = rough
+	m.metallic = metal
+	if energy > 0.0:
+		m.emission_enabled = true
+		m.emission = color
+		m.emission_energy_multiplier = energy
+	materials[id] = m
+	return m
+
+## Procedural square tile (optionally 2-colour checker) with grout lines, world-triplanar so it tiles on any box.
+func wc_tile_material(tile_col: Color, grout_col: Color, tile_m: float, checker_col := Color(0, 0, 0, 0), rough := 0.28) -> StandardMaterial3D:
+	var id := "wctile|%s|%s|%.3f|%s|%.2f" % [tile_col.to_html(), grout_col.to_html(), tile_m, checker_col.to_html(), rough]
+	if materials.has(id):
+		return materials[id]
+	var checker := checker_col.a > 0.0
+	var size := 64 if checker else 32
+	var img := Image.create(size, size, false, Image.FORMAT_RGB8)
+	for py in range(size):
+		for px in range(size):
+			var c := tile_col
+			if checker and ((px >> 5) + (py >> 5)) % 2 == 1:
+				c = checker_col
+			if px % 32 == 0 or py % 32 == 0:
+				c = grout_col
+			img.set_pixel(px, py, c)
+	img.generate_mipmaps()
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.roughness = rough
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3.ONE / (tile_m * (2.0 if checker else 1.0))
+	materials[id] = m
+	return m
+
+## Row of small tilted-square tiles between two thin stripes (the decorative band in the men's room).
+## along_x: wall runs along X with its face at z = face; otherwise along Z with its face at x = face.
+## inward: +1/-1, the direction from the wall face into the room.
+func wc_diamond_band(parent: Node, along_x: bool, face: float, a0: float, a1: float, y: float, inward: float, mat: Material, stripe_mat: Material) -> void:
+	var lo := minf(a0, a1)
+	var length := absf(a1 - a0)
+	var mid := lo + length * 0.5
+	for dy: float in [-0.085, 0.085]:
+		if along_x:
+			deco(parent, Vector3(mid, y + dy, face + inward * 0.006), Vector3(length, 0.018, 0.006), stripe_mat)
+		else:
+			deco(parent, Vector3(face + inward * 0.006, y + dy, mid), Vector3(0.006, 0.018, length), stripe_mat)
+	var count := int(floor(length / 0.13))
+	var start := mid - float(count - 1) * 0.065
+	for i in range(count):
+		var a := start + float(i) * 0.13
+		if along_x:
+			var d := deco(parent, Vector3(a, y, face + inward * 0.007), Vector3(0.085, 0.085, 0.006), mat)
+			d.rotation.z = PI / 4.0
+		else:
+			var d2 := deco(parent, Vector3(face + inward * 0.007, y, a), Vector3(0.006, 0.085, 0.085), mat)
+			d2.rotation.x = PI / 4.0
+
+## Wall-hung urinal with exposed chrome flush valve. base = point on the wall face at floor level; local +Z points into the room.
+func wc_add_urinal(parent: Node, base: Vector3, yaw: float) -> void:
+	var u := Node3D.new()
+	u.name = "Urinal"
+	u.position = base
+	u.rotation.y = yaw
+	parent.add_child(u)
+	var porcelain := wc_mat(Color(0.95, 0.96, 0.97), 0.12)
+	var chrome := wc_mat(Color(0.86, 0.88, 0.91), 0.12, 0.9)
+	add_box(u, Vector3(0.0, 0.80, 0.11), Vector3(0.36, 0.56, 0.22), porcelain, true)
+	var bowl := add_cyl(u, Vector3(0.0, 0.74, 0.21), 0.18, 0.44, porcelain)
+	bowl.scale = Vector3(1.0, 1.0, 0.75)
+	deco(u, Vector3(0.0, 0.66, 0.30), Vector3(0.24, 0.22, 0.04), wc_mat(Color(0.78, 0.81, 0.84), 0.2))
+	add_cyl(u, Vector3(0.0, 1.25, 0.05), 0.016, 0.34, chrome) # riser
+	var valve := add_cyl(u, Vector3(0.0, 1.30, 0.08), 0.036, 0.12, chrome)
+	valve.rotation.x = PI / 2.0
+	deco(u, Vector3(0.07, 1.30, 0.12), Vector3(0.11, 0.016, 0.016), chrome) # flush handle
+	add_cyl(u, Vector3(0.0, 0.29, 0.05), 0.022, 0.46, chrome) # trap/waste pipe
+
+## Toilet: base = point on the wall face at floor level; local +Z points into the stall.
+func wc_add_toilet(parent: Node, base: Vector3, yaw: float) -> void:
+	var t := Node3D.new()
+	t.name = "Toilet"
+	t.position = base
+	t.rotation.y = yaw
+	parent.add_child(t)
+	var porcelain := wc_mat(Color(0.95, 0.96, 0.97), 0.12)
+	var chrome := wc_mat(Color(0.86, 0.88, 0.91), 0.12, 0.9)
+	add_box(t, Vector3(0.0, 0.62, 0.10), Vector3(0.44, 0.38, 0.18), porcelain, true)
+	add_cyl(t, Vector3(0.0, 0.18, 0.38), 0.12, 0.36, porcelain, true)
+	var bowl := add_cyl(t, Vector3(0.0, 0.37, 0.40), 0.19, 0.06, porcelain)
+	bowl.scale = Vector3(1.0, 1.0, 1.3)
+	var seat := add_cyl(t, Vector3(0.0, 0.41, 0.40), 0.19, 0.025, wc_mat(Color(0.08, 0.08, 0.09), 0.3))
+	seat.scale = Vector3(1.0, 1.0, 1.3)
+	deco(t, Vector3(0.16, 0.76, 0.20), Vector3(0.07, 0.016, 0.016), chrome)
+
+## Black washroom door that swings into the room when the walker comes near and closes behind them.
+## hinge_pos is the hinge at floor level on the WEST jamb; the leaf runs +X and swings toward -Z (into the room).
+func wc_add_auto_door(parent: Node, hinge_pos: Vector3, width: float, height: float, letter: String, tint: Color, node_name: String) -> Node3D:
+	var hinge := Node3D.new()
+	hinge.name = node_name
+	hinge.position = hinge_pos
+	parent.add_child(hinge)
+	var chrome := wc_mat(Color(0.86, 0.88, 0.91), 0.14, 0.9)
+	deco(hinge, Vector3(width * 0.5, height * 0.5, 0.0), Vector3(width, height, 0.045), wc_mat(Color(0.05, 0.05, 0.06), 0.45), node_name + "Leaf")
+	# Long vertical metal push plate on the latch (right-hand) edge, corridor side
+	deco(hinge, Vector3(width - 0.11, height * 0.52, 0.026), Vector3(0.09, 0.64, 0.006), chrome, node_name + "PushPlate")
+	deco(hinge, Vector3(width * 0.5, 0.12, 0.026), Vector3(width - 0.06, 0.20, 0.004), chrome)
+	# Pull handle on the washroom side
+	deco(hinge, Vector3(width - 0.11, height * 0.50, -0.06), Vector3(0.025, 0.36, 0.025), chrome)
+	var lbl := label3d(hinge, letter, Vector3(width * 0.42, height * 0.64, 0.03), 0.0064, tint)
+	lbl.double_sided = false
+	var area := Area3D.new()
+	area.name = node_name + "Trigger"
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(width + 0.40, 2.0, 2.0)
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	area.add_child(col)
+	parent.add_child(area)
+	area.position = hinge_pos + Vector3(width * 0.5, 1.0, 0.0)
+	area.body_entered.connect(func(b: Node3D) -> void:
+		if b is CharacterBody3D:
+			wc_swing_door(hinge, true))
+	area.body_exited.connect(func(b: Node3D) -> void:
+		if b is CharacterBody3D:
+			wc_swing_door(hinge, false))
+	return hinge
+
+func wc_swing_door(hinge: Node3D, open: bool) -> void:
+	if hinge.has_meta("tween"):
+		var old: Tween = hinge.get_meta("tween")
+		if old and old.is_valid():
+			old.kill()
+	var tw := hinge.create_tween()
+	tw.tween_property(hinge, "rotation:y", deg_to_rad(92.0) if open else 0.0, 0.40).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	hinge.set_meta("tween", tw)
+
+## Framed neutral poster (original placeholder artwork). normal_axis: "z+", "z-", "x+", "x-" = which way it faces.
+func wc_poster(parent: Node, center: Vector3, w: float, h: float, normal_axis: String, col: Color) -> void:
+	var frame := wc_mat(Color(0.06, 0.06, 0.07), 0.4)
+	var art := wc_mat(col, 0.6)
+	var accent := wc_mat(col.lightened(0.45), 0.6)
+	var n := Vector3(0, 0, 1)
+	match normal_axis:
+		"z-": n = Vector3(0, 0, -1)
+		"x+": n = Vector3(1, 0, 0)
+		"x-": n = Vector3(-1, 0, 0)
+	var along_x := absf(n.z) > 0.5
+	var fsize := Vector3(w, h, 0.02) if along_x else Vector3(0.02, h, w)
+	var asize := Vector3(w - 0.05, h - 0.05, 0.01) if along_x else Vector3(0.01, h - 0.05, w - 0.05)
+	var bsize := Vector3(w - 0.12, 0.05, 0.01) if along_x else Vector3(0.01, 0.05, w - 0.12)
+	deco(parent, center + n * 0.01, fsize, frame)
+	deco(parent, center + n * 0.022, asize, art)
+	deco(parent, center + n * 0.03 + Vector3(0, h * 0.18, 0), bsize, accent)
+
+func build_basement_washrooms(g: Node3D, wc_wall: Material, wc_blue: Material, wc_floor: Material) -> void:
+	var fl := WC_FL
+	var cl := WC_CL
+	var door_top := fl + 2.10
+	var ceil_mat := wc_mat(Color(0.78, 0.79, 0.80), 0.8)
+	var chrome := wc_mat(Color(0.86, 0.88, 0.91), 0.12, 0.9)
+	var porcelain := wc_mat(Color(0.95, 0.96, 0.97), 0.12)
+	var basin_inner := wc_mat(Color(0.86, 0.88, 0.90), 0.1)
+	var mirror_mat := wc_mat(Color(0.70, 0.76, 0.80), 0.04, 0.95)
+	var men_tile := wc_tile_material(Color(0.86, 0.89, 0.90), Color(0.70, 0.74, 0.76), 0.15)
+	var men_floor := wc_tile_material(Color(0.84, 0.83, 0.79), Color(0.22, 0.22, 0.24), 0.30, Color(0, 0, 0, 0), 0.4)
+	var women_tile := wc_tile_material(Color(0.94, 0.90, 0.90), Color(0.80, 0.73, 0.75), 0.15)
+	var women_floor := wc_tile_material(Color(0.88, 0.86, 0.84), Color(0.36, 0.34, 0.36), 0.30, Color(0.12, 0.11, 0.13), 0.35)
+
+	# --- Corridor (X: -15.10..-8.70, Z: +4.52..+6.55) continuing west from the foot of the stairs ---
+	box_bounds(g, -15.22, -8.60, -1.80, fl, WC_ROOM_Z1, 6.70, wc_floor, true, "WCCorridorFloor")
+	box_bounds(g, -15.22, -8.60, cl, cl + 0.20, WC_ROOM_Z1, 6.70, wc_wall, true, "WCCorridorCeiling")
+	box_bounds(g, -15.22, -8.58, fl - 0.06, cl, 6.55, 6.67, wc_blue, true, "WCCorridorSouthWall")
+	box_bounds(g, -15.34, WC_WOMENS_X0, fl - 0.06, cl, 0.28, 6.67, wc_blue, true, "WCWingWestWall")
+	box_bounds(g, -8.70, -8.58, -1.50, 0.95, 4.40, 5.10, wc_wall, true, "WCBasementEastReturnN")
+	# Right-hand (north) corridor wall with the two door openings: M first, then F
+	var seg_x := [[WC_DOOR_M.y, -8.70], [WC_DOOR_F.y, WC_DOOR_M.x], [WC_WOMENS_X0, WC_DOOR_F.x]]
+	for i in range(seg_x.size()):
+		box_bounds(g, seg_x[i][0], seg_x[i][1], fl - 0.06, cl, WC_ROOM_Z1, 4.52, wc_blue, true, "WCCorridorNorthWall_%d" % i)
+	for d: Vector2 in [WC_DOOR_M, WC_DOOR_F]:
+		box_bounds(g, d.x, d.y, door_top, cl, WC_ROOM_Z1, 4.52, wc_blue, true, "WCDoorLintel")
+		var trim := wc_mat(Color(0.05, 0.05, 0.06), 0.4)
+		deco(g, Vector3(d.x - 0.03, (fl + door_top) * 0.5, 4.53), Vector3(0.06, door_top - fl, 0.03), trim)
+		deco(g, Vector3(d.y + 0.03, (fl + door_top) * 0.5, 4.53), Vector3(0.06, door_top - fl, 0.03), trim)
+		deco(g, Vector3((d.x + d.y) * 0.5, door_top + 0.03, 4.53), Vector3(d.y - d.x + 0.12, 0.06, 0.03), trim)
+	# Dark baseboards along the corridor
+	var base_mat := wc_mat(Color(0.05, 0.06, 0.09), 0.5)
+	deco(g, Vector3(-11.90, fl + 0.06, 6.54), Vector3(6.40, 0.12, 0.02), base_mat)
+	# Neutral posters on the opposite (south) wall
+	wc_poster(g, Vector3(-11.2, fl + 1.45, 6.55), 0.55, 0.75, "z-", Color(0.85, 0.55, 0.20))
+	wc_poster(g, Vector3(-12.4, fl + 1.45, 6.55), 0.55, 0.75, "z-", Color(0.25, 0.60, 0.55))
+	wc_poster(g, Vector3(-15.10, fl + 1.45, 5.55), 0.60, 0.80, "x+", Color(0.55, 0.30, 0.70))
+	# Corridor ceiling fixtures + blue wash
+	for lx: float in [-9.9, -13.4]:
+		deco(g, Vector3(lx, cl - 0.012, 5.55), Vector3(0.9, 0.02, 0.22), wc_mat(Color(0.55, 0.75, 1.0), 0.4, 0.0, 2.2))
+	lamp(g, Vector3(-9.9, cl - 0.30, 5.55), Color(0.40, 0.58, 1.0), 4.6, 1.9, "WCCorridorLightEast")
+	lamp(g, Vector3(-13.4, cl - 0.30, 5.55), Color(0.40, 0.58, 1.0), 4.6, 1.7, "WCCorridorLightWest")
+
+	# --- Shared shell for both washrooms (Z: +0.40..+4.40) ---
+	box_bounds(g, WC_MENS_X0 - 0.06, -8.70, -1.80, fl, 0.28, WC_ROOM_Z1, men_floor, true, "MensWashroomFloor")
+	box_bounds(g, -15.22, WC_MENS_X0 - 0.06, -1.80, fl, 0.28, WC_ROOM_Z1, women_floor, true, "WomensWashroomFloor")
+	box_bounds(g, -15.22, -8.70, cl, cl + 0.20, 0.28, WC_ROOM_Z1, ceil_mat, true, "WashroomsCeiling")
+	box_bounds(g, WC_MENS_X1, -8.70, fl - 0.06, cl, 0.28, WC_ROOM_Z1, men_tile, true, "MensEastWall")
+	box_bounds(g, WC_MENS_X0 - 0.06, -8.70, fl - 0.06, cl, 0.28, WC_ROOM_Z0, men_tile, true, "MensRearWall")
+	box_bounds(g, -15.22, WC_MENS_X0 - 0.06, fl - 0.06, cl, 0.28, WC_ROOM_Z0, women_tile, true, "WomensRearWall")
+	box_bounds(g, WC_WOMENS_X1, WC_MENS_X0, fl - 0.06, cl, WC_ROOM_Z0, WC_ROOM_Z1, men_tile, true, "WashroomPartition")
+	deco(g, Vector3(WC_WOMENS_X1 - 0.006, (fl + cl) * 0.5, 2.40), Vector3(0.012, cl - fl, 4.0), women_tile)
+	deco(g, Vector3(WC_WOMENS_X0 + 0.006, (fl + cl) * 0.5, 2.40), Vector3(0.012, cl - fl, 4.0), women_tile)
+	# Tile linings on the washroom side of the corridor wall
+	var linings := [
+		[WC_DOOR_M.y, WC_MENS_X1, fl, cl, men_tile], [WC_MENS_X0, WC_DOOR_M.x, fl, cl, men_tile], [WC_DOOR_M.x, WC_DOOR_M.y, door_top, cl, men_tile],
+		[WC_DOOR_F.y, WC_WOMENS_X1, fl, cl, women_tile], [WC_WOMENS_X0, WC_DOOR_F.x, fl, cl, women_tile], [WC_DOOR_F.x, WC_DOOR_F.y, door_top, cl, women_tile],
+	]
+	for ln in linings:
+		deco(g, Vector3((ln[0] + ln[1]) * 0.5, (ln[2] + ln[3]) * 0.5, WC_ROOM_Z1 - 0.006), Vector3(absf(ln[1] - ln[0]), ln[3] - ln[2], 0.012), ln[4])
+
+	# --- Doors: Men's (green M) first, Women's (pink F) second, both on the right-hand wall ---
+	wc_add_auto_door(g, Vector3(WC_DOOR_M.x, fl, 4.46), WC_DOOR_M.y - WC_DOOR_M.x - 0.02, 2.06, "M", GREEN_NEON, "WCDoorM")
+	wc_add_auto_door(g, Vector3(WC_DOOR_F.x, fl, 4.46), WC_DOOR_F.y - WC_DOOR_F.x - 0.02, 2.06, "F", PINK, "WCDoorF")
+
+	build_mens_washroom(g, fl, cl, chrome, porcelain, basin_inner, mirror_mat)
+	build_womens_washroom(g, fl, cl, chrome, porcelain, basin_inner, mirror_mat)
+
+func build_mens_washroom(g: Node3D, fl: float, cl: float, chrome: Material, porcelain: Material, basin_inner: Material, mirror_mat: Material) -> void:
+	var m := Node3D.new()
+	m.name = "MensWashroom"
+	g.add_child(m)
+	# Pale-blue diamond band around the room, near the ceiling (above mirror and posters)
+	var band := wc_mat(Color(0.52, 0.72, 0.90), 0.25)
+	var stripe := wc_mat(Color(0.62, 0.80, 0.93), 0.25)
+	var by := fl + 2.00
+	wc_diamond_band(m, true, WC_ROOM_Z0, WC_MENS_X0, WC_MENS_X1, by, 1.0, band, stripe)
+	wc_diamond_band(m, false, WC_MENS_X1, WC_ROOM_Z0, WC_ROOM_Z1, by, -1.0, band, stripe)
+	wc_diamond_band(m, false, WC_MENS_X0, WC_ROOM_Z0, WC_ROOM_Z1, by, 1.0, band, stripe)
+	wc_diamond_band(m, true, WC_ROOM_Z1, WC_MENS_X0, WC_DOOR_M.x - 0.08, by, -1.0, band, stripe)
+	wc_diamond_band(m, true, WC_ROOM_Z1, WC_DOOR_M.y + 0.08, WC_MENS_X1, by, -1.0, band, stripe)
+
+	# Dark stall partitions on the LEFT (west), two stalls facing east
+	var part := wc_mat(Color(0.10, 0.10, 0.12), 0.4)
+	var px := -10.45 # stall front line
+	var p0 := fl + 0.15
+	var p1 := fl + 1.95
+	box_bounds(m, WC_MENS_X0, px, p0, p1, 1.335, 1.365, part, true, "MensStallDivider")
+	box_bounds(m, WC_MENS_X0, px, p0, p1, 2.285, 2.315, part, true, "MensStallEnd")
+	for pil: Vector2 in [Vector2(WC_ROOM_Z0, 0.50), Vector2(1.28, 1.42), Vector2(2.22, 2.315)]:
+		box_bounds(m, px - 0.02, px + 0.02, fl, p1, pil.x, pil.y, part, true, "MensStallPilaster")
+	var rail := add_cyl(m, Vector3(px, p1 + 0.02, (WC_ROOM_Z0 + 2.315) * 0.5), 0.015, 2.315 - WC_ROOM_Z0, chrome)
+	rail.rotation.x = PI / 2.0
+	# Stall 1 closed (solid), stall 2 ajar inward
+	var d1 := Node3D.new()
+	d1.position = Vector3(px, p0, 0.50)
+	m.add_child(d1)
+	add_box(d1, Vector3(0.0, (p1 - p0) * 0.5, 0.39), Vector3(0.03, p1 - p0, 0.78), part, true, "MensStallDoor1")
+	deco(d1, Vector3(0.02, (p1 - p0) * 0.5, 0.70), Vector3(0.01, 0.04, 0.06), wc_mat(Color(0.9, 0.15, 0.1), 0.4, 0.0, 1.2))
+	var d2 := Node3D.new()
+	d2.position = Vector3(px, p0, 1.42)
+	d2.rotation.y = deg_to_rad(-40.0)
+	m.add_child(d2)
+	deco(d2, Vector3(0.0, (p1 - p0) * 0.5, 0.40), Vector3(0.03, p1 - p0, 0.80), part, "MensStallDoor2")
+	for tz: float in [0.875, 1.825]:
+		wc_add_toilet(m, Vector3(WC_MENS_X0, fl, tz), PI / 2.0)
+		var roll := add_cyl(m, Vector3(-11.40, fl + 0.70, tz + 0.43), 0.06, 0.10, porcelain)
+		roll.rotation.x = PI / 2.0
+
+	# Wall-hung urinals: two on the rear wall, one on the right-hand return, posters above each
+	var urinal_spots := [
+		[Vector3(-9.45, fl, WC_ROOM_Z0), 0.0], [Vector3(-10.05, fl, WC_ROOM_Z0), 0.0], [Vector3(WC_MENS_X1, fl, 1.25), -PI / 2.0],
+	]
+	for us in urinal_spots:
+		wc_add_urinal(m, us[0], us[1])
+	box_bounds(m, -9.77, -9.73, fl + 0.50, fl + 1.45, WC_ROOM_Z0, 0.86, part, true, "UrinalScreen")
+	wc_poster(m, Vector3(-9.45, fl + 1.68, WC_ROOM_Z0), 0.40, 0.32, "z+", Color(0.20, 0.45, 0.75))
+	wc_poster(m, Vector3(-10.05, fl + 1.68, WC_ROOM_Z0), 0.40, 0.32, "z+", Color(0.80, 0.30, 0.25))
+	wc_poster(m, Vector3(WC_MENS_X1, fl + 1.68, 1.25), 0.40, 0.32, "x-", Color(0.85, 0.70, 0.20))
+
+	# Light grey-blue double vanity on the RIGHT (east) wall with inset white basins, wide mirror, dispenser
+	var counter := wc_mat(Color(0.64, 0.70, 0.76), 0.3)
+	box_bounds(m, -9.40, WC_MENS_X1, fl + 0.80, fl + 0.86, 2.65, 4.20, counter, true, "MensVanity")
+	box_bounds(m, -9.42, -9.36, fl + 0.62, fl + 0.86, 2.65, 4.20, counter, false, "MensVanityApron")
+	box_bounds(m, -9.00, WC_MENS_X1, fl + 0.86, fl + 0.98, 2.65, 4.20, counter, false, "MensVanityBacksplash")
+	for bz: float in [3.05, 3.80]:
+		var basin := add_cyl(m, Vector3(-9.16, fl + 0.866, bz), 0.20, 0.012, porcelain)
+		basin.scale = Vector3(0.8, 1.0, 1.0)
+		var inner := add_cyl(m, Vector3(-9.16, fl + 0.868, bz), 0.15, 0.012, basin_inner)
+		inner.scale = Vector3(0.8, 1.0, 1.0)
+		add_cyl(m, Vector3(-9.16, fl + 0.872, bz), 0.02, 0.006, chrome)
+		add_cyl(m, Vector3(-8.94, fl + 0.94, bz), 0.016, 0.14, chrome)
+		deco(m, Vector3(-9.00, fl + 1.00, bz), Vector3(0.12, 0.018, 0.018), chrome)
+	deco(m, Vector3(WC_MENS_X1 - 0.008, fl + 1.42, 3.42), Vector3(0.012, 0.84, 1.50), mirror_mat, "MensMirror")
+	box_bounds(m, WC_MENS_X1 - 0.12, WC_MENS_X1, fl + 1.12, fl + 1.46, 2.28, 2.56, wc_mat(Color(0.80, 0.82, 0.85), 0.3), false, "MensTowelDispenser")
+	deco(m, Vector3(WC_MENS_X1 - 0.125, fl + 1.15, 2.42), Vector3(0.01, 0.02, 0.20), wc_mat(Color(0.1, 0.1, 0.1)))
+	add_cyl(m, Vector3(-9.06, fl + 0.32, 2.40), 0.16, 0.64, wc_mat(Color(0.30, 0.31, 0.33), 0.35, 0.6), true, "MensBin")
+	add_cyl(m, Vector3(-10.1, fl + 0.002, 1.6), 0.07, 0.004, chrome) # floor drain
+
+	# Cool fluorescent ceiling panels
+	for lz: float in [1.4, 3.3]:
+		deco(m, Vector3(-10.35, cl - 0.012, lz), Vector3(1.20, 0.02, 0.30), wc_mat(Color(0.92, 0.96, 1.0), 0.4, 0.0, 2.4))
+	lamp(m, Vector3(-10.3, cl - 0.35, 1.5), Color(0.90, 0.95, 1.0), 4.6, 1.7, "MensWashroomLightRear")
+	lamp(m, Vector3(-9.9, cl - 0.35, 3.4), Color(1.0, 0.93, 0.82), 4.0, 1.3, "MensWashroomLightVanity")
+
+func build_womens_washroom(g: Node3D, fl: float, cl: float, chrome: Material, porcelain: Material, basin_inner: Material, mirror_mat: Material) -> void:
+	# Invented: no photos of the women's washroom exist. Same tile shell as the men's for consistency,
+	# with a rose band, plum stall partitions, three stalls on the rear wall, a black three-basin vanity
+	# with a bulb-lit mirror on the right, a full-length mirror and hand dryer on the left.
+	var w := Node3D.new()
+	w.name = "WomensWashroom"
+	g.add_child(w)
+	var band := wc_mat(Color(0.82, 0.36, 0.62), 0.25)
+	var stripe := wc_mat(Color(0.70, 0.30, 0.55), 0.25)
+	var by := fl + 2.06
+	wc_diamond_band(w, true, WC_ROOM_Z0, WC_WOMENS_X0, WC_WOMENS_X1, by, 1.0, band, stripe)
+	wc_diamond_band(w, false, WC_WOMENS_X1 - 0.012, WC_ROOM_Z0, WC_ROOM_Z1, by, -1.0, band, stripe)
+	wc_diamond_band(w, false, WC_WOMENS_X0 + 0.012, WC_ROOM_Z0, WC_ROOM_Z1, by, 1.0, band, stripe)
+	wc_diamond_band(w, true, WC_ROOM_Z1, WC_WOMENS_X0, WC_DOOR_F.x - 0.08, by, -1.0, band, stripe)
+	wc_diamond_band(w, true, WC_ROOM_Z1, WC_DOOR_F.y + 0.08, WC_WOMENS_X1, by, -1.0, band, stripe)
+
+	# Three stalls along the rear wall, doors facing the entrance
+	var part := wc_mat(Color(0.32, 0.10, 0.26), 0.35)
+	var pz := 1.95 # stall front line
+	var p0 := fl + 0.15
+	var p1 := fl + 1.95
+	for dx: float in [-14.15, -13.20]:
+		box_bounds(w, dx - 0.015, dx + 0.015, p0, p1, WC_ROOM_Z0, pz, part, true, "WomensStallDivider")
+	box_bounds(w, -12.265, -12.235, p0, p1, WC_ROOM_Z0, pz, part, true, "WomensStallEnd")
+	for pil: Vector2 in [Vector2(WC_WOMENS_X0, -15.00), Vector2(-14.22, -14.08), Vector2(-13.27, -13.13), Vector2(-12.32, -12.235)]:
+		box_bounds(w, pil.x, pil.y, fl, p1, pz - 0.02, pz + 0.02, part, true, "WomensStallPilaster")
+	var rail := add_cyl(w, Vector3((WC_WOMENS_X0 - 12.235) * 0.5, p1 + 0.02, pz), 0.015, -12.235 - WC_WOMENS_X0, chrome)
+	rail.rotation.z = PI / 2.0
+	var doors := [[-15.00, 0.78, 0.0], [-14.08, 0.81, 50.0], [-13.13, 0.81, 0.0]]
+	var indicator_red := wc_mat(Color(0.9, 0.15, 0.1), 0.4, 0.0, 1.2)
+	var indicator_green := wc_mat(Color(0.2, 0.85, 0.3), 0.4, 0.0, 1.2)
+	for i in range(doors.size()):
+		var dd: Array = doors[i]
+		var hinge := Node3D.new()
+		hinge.position = Vector3(dd[0], p0, pz)
+		hinge.rotation.y = deg_to_rad(dd[2])
+		w.add_child(hinge)
+		var closed: bool = dd[2] == 0.0
+		add_box(hinge, Vector3(dd[1] * 0.5, (p1 - p0) * 0.5, 0.0), Vector3(dd[1], p1 - p0, 0.03), part, closed, "WomensStallDoor%d" % (i + 1))
+		deco(hinge, Vector3(dd[1] - 0.08, (p1 - p0) * 0.5, 0.02), Vector3(0.06, 0.04, 0.01), indicator_red if closed else indicator_green)
+		var cx: float = -14.625 + float(i) * 0.95
+		wc_add_toilet(w, Vector3(cx, fl, WC_ROOM_Z0), 0.0)
+		box_bounds(w, cx + 0.30, cx + 0.42, fl, fl + 0.34, WC_ROOM_Z0, WC_ROOM_Z0 + 0.22, wc_mat(Color(0.85, 0.80, 0.82), 0.4), false, "SanitaryBin")
+		var roll := add_cyl(w, Vector3(cx - 0.36, fl + 0.70, 0.75), 0.06, 0.10, porcelain)
+		roll.rotation.z = PI / 2.0
+
+	# Glossy black three-basin vanity on the RIGHT (east) wall, mirror framed by warm bulbs
+	var counter := wc_mat(Color(0.06, 0.06, 0.07), 0.12)
+	box_bounds(w, -12.62, WC_WOMENS_X1, fl + 0.80, fl + 0.86, 2.35, 4.25, counter, true, "WomensVanity")
+	box_bounds(w, -12.64, -12.58, fl + 0.60, fl + 0.86, 2.35, 4.25, counter, false, "WomensVanityApron")
+	for bz: float in [2.75, 3.30, 3.85]:
+		var basin := add_cyl(w, Vector3(-12.34, fl + 0.866, bz), 0.19, 0.012, porcelain)
+		basin.scale = Vector3(0.8, 1.0, 1.0)
+		var inner := add_cyl(w, Vector3(-12.34, fl + 0.868, bz), 0.145, 0.012, basin_inner)
+		inner.scale = Vector3(0.8, 1.0, 1.0)
+		add_cyl(w, Vector3(-12.13, fl + 0.94, bz), 0.016, 0.14, chrome)
+		deco(w, Vector3(-12.19, fl + 1.00, bz), Vector3(0.12, 0.018, 0.018), chrome)
+	deco(w, Vector3(WC_WOMENS_X1 - 0.02, fl + 1.42, 3.30), Vector3(0.012, 0.80, 1.80), mirror_mat, "WomensMirror")
+	var bulb := wc_mat(Color(1.0, 0.86, 0.62), 0.3, 0.0, 3.0)
+	var bz2 := 2.45
+	while bz2 <= 4.16:
+		var b := add_cyl(w, Vector3(WC_WOMENS_X1 - 0.05, fl + 1.88, bz2), 0.035, 0.06, bulb)
+		b.rotation.z = PI / 2.0
+		bz2 += 0.2125
+	lamp(w, Vector3(-12.40, fl + 1.80, 3.30), Color(1.0, 0.80, 0.58), 2.6, 0.9, "WomensVanityBulbGlow")
+
+	# Left (west) wall: full-length mirror, hand dryer, poster by the door
+	deco(w, Vector3(WC_WOMENS_X0 + 0.022, fl + 1.05, 3.55), Vector3(0.02, 1.58, 0.63), wc_mat(Color(0.06, 0.06, 0.07), 0.4))
+	deco(w, Vector3(WC_WOMENS_X0 + 0.034, fl + 1.05, 3.55), Vector3(0.008, 1.50, 0.55), mirror_mat, "WomensFullLengthMirror")
+	box_bounds(w, WC_WOMENS_X0 + 0.012, WC_WOMENS_X0 + 0.20, fl + 1.02, fl + 1.28, 2.32, 2.60, chrome, false, "WomensHandDryer")
+	add_cyl(w, Vector3(-14.80, fl + 0.30, 4.12), 0.15, 0.60, wc_mat(Color(0.30, 0.31, 0.33), 0.35, 0.6), true, "WomensBin")
+	wc_poster(w, Vector3(-14.55, fl + 1.50, WC_ROOM_Z1 - 0.012), 0.50, 0.66, "z-", Color(0.80, 0.40, 0.55))
+
+	# Warm ceiling panels
+	for lz: float in [2.2, 3.6]:
+		deco(w, Vector3(-13.6, cl - 0.012, lz), Vector3(1.20, 0.02, 0.30), wc_mat(Color(1.0, 0.92, 0.90), 0.4, 0.0, 2.2))
+	lamp(w, Vector3(-13.6, cl - 0.35, 1.9), Color(1.0, 0.86, 0.88), 4.6, 1.6, "WomensWashroomLightStalls")
+	lamp(w, Vector3(-13.2, cl - 0.35, 3.6), Color(1.0, 0.84, 0.74), 4.0, 1.3, "WomensWashroomLightVanity")
 
 # ---------- Zone 2: Raised Bar Deck (Left), Curved Bar, Mill St Chalkboard, Soffit & Drink Rail ----------
 
@@ -1536,7 +1926,6 @@ func add_lighting() -> void:
 	lamp(lights, Vector3(-0.6, 2.65, 6.75), Color(1.0, 0.68, 0.52), 6.2, 2.5, "CentralLobbyLight")
 	lamp(lights, Vector3(-3.4, 2.45, 7.10), AMBER, 4.5, 2.0, "CoatCheckLight")
 	lamp(lights, Vector3(-7.0, 1.05, 5.82), CYAN, 4.8, 1.8, "WCWestStairLight")
-	lamp(lights, Vector3(-9.5, 0.25, 5.82), Color(0.24, 0.50, 1.0), 4.2, 2.2, "WCBasementHallLight")
 
 	# Zone 2: Raised Bar (cool backlit bottles + purple bar tube + colored soffit downlights + white-brick nook wash)
 	lamp(lights, Vector3(-4.8, 2.10, 0.60), Color(0.75, 0.65, 1.0), 6.2, 3.2, "BarBacklight")
@@ -1678,7 +2067,14 @@ func _process(_delta: float) -> void:
 		zone = "27 YORK ST STOREFRONT"
 	elif p.z < Z_FRONT and p.x > -11.0 and p.x < 6.5:
 		if p.x < X_LEFT:
-			zone = "BASEMENT WASHROOMS (UNDER NEIGHBORING BUILDING)"
+			if p.z < WC_ROOM_Z1 and p.x > WC_MENS_X0 - 0.06:
+				zone = "MEN'S WASHROOM"
+			elif p.z < WC_ROOM_Z1:
+				zone = "WOMEN'S WASHROOM"
+			elif p.x < -8.65:
+				zone = "BASEMENT WASHROOM CORRIDOR"
+			else:
+				zone = "WASHROOM STAIRS (UNDER NEIGHBORING BUILDING)"
 		elif p.z > 8.10 and p.x > -3.65 and p.x < 1.25:
 			zone = "ENTRANCE VESTIBULE  /  ATM  /  TICKETS"
 		elif p.z > 5.40 and p.x <= 1.35:

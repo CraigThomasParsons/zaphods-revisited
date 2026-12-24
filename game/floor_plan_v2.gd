@@ -1,7 +1,7 @@
 extends Node2D
 ## Live interactive 2D floor plan overlay for Zaphod's Walkthrough v2 (toggle with F2).
 
-const ORIGIN := Vector2(185.0, 56.0) # extra left margin to show washrooms extending west under neighboring building!
+const ORIGIN := Vector2(228.0, 56.0) # extra left margin to show washrooms extending west under neighboring building!
 const SCALE := 21.0
 var venue: Node3D
 
@@ -39,7 +39,11 @@ func _draw() -> void:
 	caption(Vector2(36, 34), "27 YORK ST  •  ZAPHOD BEEBLEBROX V2 FLOOR PLAN  (11.6 × 26.5 m)", 22, Color("#82ead9"))
 
 	# Neighboring building basement washroom wing (extending WEST under BareFax!)
-	rect_w(-10.40, -8.65, 4.45, 7.25, Color("#24395e"))
+	rect_w(-15.10, -8.65, 4.52, 6.55, Color("#24395e"))
+	rect_w(-11.90, -8.82, 0.40, 4.40, Color("#2b5866"))
+	rect_w(-15.10, -12.02, 0.40, 4.40, Color("#5e2a50"))
+	draw_line(pt(-10.25, 4.46), pt(-9.35, 4.46), Color("#68ff96"), 3.0)
+	draw_line(pt(-14.00, 4.46), pt(-13.10, 4.46), Color("#ff7bc4"), 3.0)
 	rect_w(-8.65, -5.80, 5.10, 6.55, Color("#c2485c"))
 
 	# Full interior shell
@@ -130,16 +134,16 @@ func _draw() -> void:
 	caption(pt(2.8, -1.2), "3 BOOTHS", 12)
 	caption(pt(-5.1, 7.6), "COAT", 12)
 	caption(pt(-8.4, 6.0), "← WC↓", 11, Color("#ffe3ea"))
-	caption(pt(-10.1, 5.4), "M", 12, Color("#68ff96"))
-	caption(pt(-10.1, 6.7), "F", 12, Color("#ff7bc4"))
+	caption(pt(-11.3, 2.6), "MEN", 11, Color("#68ff96"))
+	caption(pt(-14.9, 2.6), "WOMEN", 11, Color("#ff7bc4"))
 	caption(pt(0.1, 9.5), "ATM", 11, Color("#8ef6ff"))
 	caption(pt(-2.5, 11.2), "↑  YORK STREET ENTRANCE", 14, Color("#ffcf84"))
 
 	# Legend & camera shortcuts on right side
-	var lx := 510.0
+	var lx := 560.0
 	caption(Vector2(lx, 96), "V2 LAYOUT HIGHLIGHTS (UPDATED)", 19, Color("#ffcf84"))
 	caption(Vector2(lx, 130), "• 11.6 × 26.5 m interior matching 27 York frontage")
-	caption(Vector2(lx, 158), "• WC stairs descend WEST under neighboring building (M/F)")
+	caption(Vector2(lx, 158), "• WC stairs descend WEST; M then F doors on the right")
 	caption(Vector2(lx, 186), "• Raised bar deck creeps out toward center (photo-calibrated)")
 	caption(Vector2(lx, 214), "• Square black columns sit on outer rim of bar bulge")
 	caption(Vector2(lx, 242), "• Small single-person DJ corner door right beside Exit door")

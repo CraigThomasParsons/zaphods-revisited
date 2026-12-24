@@ -12,6 +12,38 @@ func barrier(center: Vector3, size: Vector3) -> void:
 	collider.shape = box
 	solid.add_child(collider)
 
+## Basement washroom wing under the neighbouring building (see venue_v2.gd build_basement_washrooms).
+const BASEMENT_WING := AABB(Vector3(-15.4, -1.9, 0.2), Vector3(9.6, 2.9, 6.6))
+
+## Drop the flat bottom faces of a building mass so they do not show as a ceiling slab in the basement below.
+func strip_underside(mi: MeshInstance3D) -> void:
+	var src := mi.mesh as ArrayMesh
+	if src == null:
+		return
+	var floor_y := mi.get_aabb().position.y + 0.30
+	var out := ArrayMesh.new()
+	for si in range(src.get_surface_count()):
+		var mdt := MeshDataTool.new()
+		if mdt.create_from_surface(src, si) != OK:
+			continue
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		for f in range(mdt.get_face_count()):
+			var low := 0
+			for k in range(3):
+				if mdt.get_vertex(mdt.get_face_vertex(f, k)).y <= floor_y:
+					low += 1
+			if low == 3:
+				continue
+			for k in range(3):
+				var v := mdt.get_face_vertex(f, k)
+				st.set_normal(mdt.get_vertex_normal(v))
+				st.set_uv(mdt.get_vertex_uv(v))
+				st.add_vertex(mdt.get_vertex(v))
+		st.set_material(src.surface_get_material(si))
+		out = st.commit(out)
+	mi.mesh = out
+
 func _ready() -> void:
 	var venue := get_parent()
 	var document := GLTFDocument.new()
@@ -25,6 +57,9 @@ func _ready() -> void:
 	scene.position.z += OFFSET
 	for item in scene.find_children("*","MeshInstance3D",true,false):
 		var mesh := item as MeshInstance3D
+		if mesh.name.begins_with("Context base"):
+			# Ground filler (top at Y=-0.31) would slice through the basement washrooms (floor Y=-1.44): sink it below them.
+			mesh.position.y -= 1.70
 		# Align illustrative lamps with party walls so they clear the shop signs.
 		if mesh.name.begins_with("Post") or mesh.name.begins_with("Lantern") or mesh.name.begins_with("Cap"):
 			if is_equal_approx(mesh.position.x,1.0):
@@ -34,6 +69,8 @@ func _ready() -> void:
 			elif is_equal_approx(mesh.position.x,45.0):
 				mesh.position.x = 43.0
 		var p := mesh.global_position
+		if mesh.name.begins_with("DXF") and (mesh.global_transform * mesh.get_aabb()).intersects(BASEMENT_WING):
+			strip_underside(mesh)
 		if mesh.name.begins_with("DXF"):
 			var bounds := mesh.global_transform * mesh.get_aabb()
 			if bounds.intersects(AABB(Vector3(-55,-1,10.5),Vector3(110,5,40))):

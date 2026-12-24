@@ -15,6 +15,13 @@ func check(cond: bool, msg: String) -> void:
 		print("  FAIL: " + msg)
 		failures.append(msg)
 
+func check_location(expected: String) -> void:
+	# Let the HUD process the final physics position before reading the label.
+	await process_frame
+	await process_frame
+	var actual: String = scene.location.text.get_slice("/", 1).strip_edges()
+	check(actual == expected, "HUD expected %s at %s, got %s" % [expected, walker.position, actual])
+
 func teleport(pos: Vector3) -> void:
 	walker.position = pos
 	walker.velocity = Vector3.ZERO
@@ -78,10 +85,13 @@ func _run() -> void:
 	var door_m: Node3D = scene.find_child("WCDoorM", true, false)
 	check(door_m != null and door_m.rotation.y > 0.5, "Men's door (green M) swings open on approach (rot=%.2f)" % (door_m.rotation.y if door_m else 0.0))
 	await walk_toward(Vector2(-9.80, 2.10))
+	await check_location("MEN'S WASHROOM")
 	check(walker.position.z < 3.0 and walker.position.x > -11.90 and walker.position.x < -8.82 and walker.position.y < -1.30, "Entered men's washroom through the first right-hand door (pos=%s)" % str(walker.position))
 	await walk_toward(Vector2(-9.80, 5.30))
 	await walk_toward(Vector2(-13.55, 5.30))
+	await check_location("BASEMENT WASHROOM CORRIDOR")
 	await walk_toward(Vector2(-13.55, 2.60))
+	await check_location("WOMEN'S WASHROOM")
 	check(walker.position.z < 3.2 and walker.position.x > -15.10 and walker.position.x < -12.02 and walker.position.y < -1.30, "Entered women's washroom through the second right-hand door (pos=%s)" % str(walker.position))
 	await walk_toward(Vector2(-13.55, 5.40))
 	await walk_toward(Vector2(-9.50, 5.82))

@@ -2065,7 +2065,7 @@ func _process(_delta: float) -> void:
 		zone = "YORK STREET"
 	elif p.z < 12.6 and p.z >= Z_FRONT and p.x > -6.5 and p.x < 6.5:
 		zone = "27 YORK ST STOREFRONT"
-	elif p.z < Z_FRONT and p.x > -11.0 and p.x < 6.5:
+	elif p.z < Z_FRONT and p.x > WC_WOMENS_X0 and p.x < 6.5:
 		if p.x < X_LEFT:
 			if p.z < WC_ROOM_Z1 and p.x > WC_MENS_X0 - 0.06:
 				zone = "MEN'S WASHROOM"

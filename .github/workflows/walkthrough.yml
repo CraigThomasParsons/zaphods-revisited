@@ -47,6 +47,18 @@ jobs:
         run: tools/build.sh
       - name: Verify packages, start Linux build and render five views
         run: tools/check-release.sh
+      - name: Export browser game and five lightweight views
+        run: tools/build-web.sh
+      - name: Check browser startup and touch menu
+        run: |
+          python3 -m venv "$RUNNER_TEMP/browser-test"
+          "$RUNNER_TEMP/browser-test/bin/pip" install playwright==1.58.0
+          CHROME_BIN="$(command -v google-chrome)" "$RUNNER_TEMP/browser-test/bin/python" -u tools/check-web.py
+      - name: Package GitHub Pages site
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.version.outputs.publish == 'true'
+        uses: actions/upload-pages-artifact@7b1f4a764d45c48632c6b24a0339c27f5614fb0b # v4
+        with:
+          path: dist/web
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: review-views
@@ -55,7 +67,7 @@ jobs:
           retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: desktop
+          name: packages
           path: |
             dist/Zaphods-*.zip
             dist/SHA256SUMS.txt
@@ -72,7 +84,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: desktop
+          name: packages
       - name: Publish the tested packages
         env:
           GH_TOKEN: ${{ github.token }}
@@ -81,8 +93,22 @@ jobs:
           sha256sum -c SHA256SUMS.txt
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "Zaphod’s Revisited ${TAG}" --generate-notes \
-            --notes "Extract the whole ZIP for your computer. Read START.txt before playing. Windows and Mac builds have no verified publisher signature. The Mac app is not notarized." \
+            --notes "Play at https://craigthomasparsons.github.io/zaphods-revisited/ or extract the desktop ZIP for your computer. Zaphods-Web.zip is for hosting. Read START.txt before playing. Windows and Mac builds have no verified publisher signature. The Mac app is not notarized." \
             Zaphods-*.zip SHA256SUMS.txt
+
+  pages:
+    needs: release
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-24.04
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@d6db90164ac5ed86f2b6aed7e0febac5b3c0c03e # v4
 
   itch:
     needs: [check, release]
@@ -105,7 +131,7 @@ jobs:
             exit 0
           fi
           echo "ready=true" >> "$GITHUB_OUTPUT"
-      - name: Get the latest published desktop packages
+      - name: Get the latest published packages
         if: steps.connection.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -127,7 +153,7 @@ jobs:
           echo 'a425dfb5eb9a9fa5a628bceb91bcc04709660d1509302b9c58d23a7537219547  butler.zip' | sha256sum -c -
           unzip -q butler.zip
           chmod +x butler
-      - name: Upload all three channels
+      - name: Upload desktop and browser channels
         if: steps.connection.outputs.ready == 'true'
         env:
           BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}

@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0d0916">
+<title>Zaphod’s Revisited | 27 York Street, Ottawa</title>
+<meta name="description" content="Walk through Ottawa’s Zaphod Beeblebrox again. Explore the club in 3D or browse five views, free in your browser.">
+<link rel="stylesheet" href="club.css">
+$GODOT_HEAD_INCLUDE
+</head>
+<body>
+<canvas id="canvas" tabindex="0" aria-label="3D walkthrough. Click to look around, use WASD to walk and Escape to release the mouse."></canvas>
+<main id="welcome">
+  <header><span class="stamp">27 YORK ST &nbsp; / &nbsp; OTTAWA</span><a href="https://github.com/CraigThomasParsons/zaphods-revisited/releases/latest" target="_blank" rel="noopener">Download for desktop ↗</a></header>
+  <section>
+    <h1>Zaphod’s<br><i>Revisited</i></h1>
+    <p>One more night at Zaphod Beeblebrox.</p>
+    <div class="actions"><button id="play">▶ &nbsp; Walk inside</button><button id="tour">View screenshots</button></div>
+    <progress hidden id="meter" aria-label="Game download"></progress>
+    <div role="status" id="status">Free in your browser · About 32 MB</div>
+    <div id="tip">Click to look around. Walk with W A S D. Press Esc to release the mouse.</div>
+  </section>
+  <footer><a href="https://github.com/CraigThomasParsons/zaphods-revisited/issues/new?template=memory.md" target="_blank" rel="noopener">Share a memory ↗</a><button id="about">Credits</button></footer>
+</main>
+<dialog id="photos" aria-label="Walkthrough screenshots">
+  <button class="close" aria-label="Close gallery">✕</button>
+  <img id="photo" src="dance_floor.webp" alt="Stage viewed between red-banded pillars">
+  <nav><button id="prev" aria-label="Previous view">←</button><span id="caption" aria-live="polite"></span><button id="next" aria-label="Next view">→</button></nav>
+</dialog>
+<dialog id="credits">
+  <button class="close" aria-label="Close credits">✕</button>
+  <h2>27 York Street</h2>
+  <p>An unofficial reconstruction from memories and photographs of different years. Some details are estimates.</p>
+  <p>Contains information licensed under the Open Government Licence – City of Ottawa.</p>
+  <a href="NOTICES.md" target="_blank">Credits</a> · <a href="GODOT.txt" target="_blank">Godot licenses</a> · <a href="https://github.com/CraigThomasParsons/zaphods-revisited" target="_blank" rel="noopener">Source</a>
+</dialog>
+<div id="controls" hidden>
+  <div id="touch" hidden><div id="stick" aria-label="Drag to walk"><span></span></div></div>
+  <div id="toolbar">
+    <select aria-label="Jump to a location" id="room">
+      <option value="">Jump to…</option><option value="entrance">Entrance</option>
+      <option value="bar_end">Bar</option><option value="holodeck">Holodeck</option>
+      <option value="dance_floor">Dance floor</option><option value="dj_corner">DJ booth</option>
+      <option value="barefax">York Street</option>
+    </select>
+    <button id="home">Menu</button>
+  </div>
+</div>
+<script>window.clubConfig = $GODOT_CONFIG;</script>
+<script src="$GODOT_URL"></script>
+<script src="club.js"></script>
+</body></html>

@@ -1,57 +1,68 @@
 extends SceneTree
-## Combined York Street exterior + v2 interior + movable table verification for Zaphod's Revisited.
+## Combined York Street exterior, walkable basement washrooms, Coat Check,
+## and movable/creatable table verification for Zaphod's Revisited.
 
 var failures: Array[String] = []
-var scene: Node3D
-var walker: CharacterBody3D
+var scene: Node3D = null
+var walker: CharacterBody3D = null
+
 
 func _initialize() -> void:
 	call_deferred("_run")
 
-func check(cond: bool, msg: String) -> void:
-	if cond:
-		print("  PASS: " + msg)
+
+func check(condition: bool, message: String) -> void:
+	if condition:
+		print("  PASS: " + message)
 	else:
-		print("  FAIL: " + msg)
-		failures.append(msg)
+		print("  FAIL: " + message)
+		failures.append(message)
 
-func check_location(expected: String) -> void:
-	# Let the HUD process the final physics position before reading the label.
+
+func check_location(expected_zone: String) -> void:
+	# Wait two render frames so _process updates the HUD label from the settled position.
 	await process_frame
 	await process_frame
-	var actual: String = scene.location.text.get_slice("/", 1).strip_edges()
-	check(actual == expected, "HUD expected %s at %s, got %s" % [expected, walker.position, actual])
+	var location_label: Label = scene.get("location") as Label
+	var actual_zone: String = ""
+	if location_label != null:
+		actual_zone = location_label.text.get_slice("/", 1).strip_edges()
+	check(actual_zone == expected_zone, "HUD expected %s at %s, got %s" % [expected_zone, str(walker.position), actual_zone])
 
-func teleport(pos: Vector3) -> void:
-	walker.position = pos
+
+func teleport(world_pos: Vector3) -> void:
+	walker.position = world_pos
 	walker.velocity = Vector3.ZERO
 	walker.rotation.y = 0.0
-	for _i in range(6):
+	for _step: int in range(6):
 		await physics_frame
 
-func walk_toward(target_xz: Vector2, max_steps := 420, tol := 0.35) -> void:
+
+func walk_toward(target_xz: Vector2, max_steps: int = 420, tol: float = 0.35) -> void:
 	walker.test_mode = true
-	for _i in range(max_steps):
-		var cur := Vector2(walker.position.x, walker.position.z)
-		var delta := target_xz - cur
+	for _step: int in range(max_steps):
+		var cur: Vector2 = Vector2(walker.position.x, walker.position.z)
+		var delta: Vector2 = target_xz - cur
 		if delta.length() <= tol:
 			break
-		var dir := delta.normalized()
+		var dir: Vector2 = delta.normalized()
 		walker.rotation.y = 0.0
 		walker.test_direction = Vector2(dir.x, dir.y)
 		await physics_frame
 	walker.test_direction = Vector2.ZERO
 	walker.test_mode = false
-	for _j in range(5):
+	for _settle: int in range(5):
 		await physics_frame
 
+
 func _run() -> void:
-	scene = load("res://main_v2.tscn").instantiate()
-	scene.persist_table_layout = false
+	scene = (load("res://main_v2.tscn") as PackedScene).instantiate() as Node3D
+	# Keep route checks deterministic and independent of any saved user table_layout.json.
+	scene.set("persist_table_layout", false)
 	root.add_child(scene)
-	for _i in range(8):
+	for _warmup: int in range(8):
 		await physics_frame
-	walker = scene.player
+	walker = scene.get("player") as CharacterBody3D
 	check(walker != null, "Walker spawned")
 
 	# Exterior York Street checks
@@ -74,16 +85,18 @@ func _run() -> void:
 	await walk_toward(Vector2(-0.65, 6.40))
 	check(walker.position.z < 6.90 and absf(walker.position.y) < 0.15, "Passed through inner double doors into central lobby (pos=%s)" % str(walker.position))
 
-	# Interior Route 2: West-descending washroom stairs under neighboring building
-	print("[Route 2] Central Lobby -> West WC Stairs Under Neighboring Building")
+	# Interior Route 2: West-descending washroom stairs -> Men's -> Corridor -> Women's -> Lobby
+	print("[Route 2] Central Lobby -> West WC Stairs -> Men's & Women's Washrooms")
 	await walk_toward(Vector2(-4.80, 5.82))
 	await walk_toward(Vector2(-9.50, 5.82))
 	check(walker.position.x < -8.80 and walker.position.y < -1.30, "Descended WEST washroom stairs under neighboring building (pos=%s)" % str(walker.position))
-	# Both washroom doors are on the RIGHT-hand (north) wall of the basement corridor: M first, then F
 	await walk_toward(Vector2(-9.80, 5.30))
 	await walk_toward(Vector2(-9.80, 4.05))
-	var door_m: Node3D = scene.find_child("WCDoorM", true, false)
-	check(door_m != null and door_m.rotation.y > 0.5, "Men's door (green M) swings open on approach (rot=%.2f)" % (door_m.rotation.y if door_m else 0.0))
+	var door_m: Node3D = scene.find_child("WCDoorM", true, false) as Node3D
+	var door_m_rot: float = 0.0
+	if door_m != null:
+		door_m_rot = door_m.rotation.y
+	check(door_m != null and door_m_rot > 0.5, "Men's door (green M) swings open on approach (rot=%.2f)" % door_m_rot)
 	await walk_toward(Vector2(-9.80, 2.10))
 	await check_location("MEN'S WASHROOM")
 	check(walker.position.z < 3.0 and walker.position.x > -11.90 and walker.position.x < -8.82 and walker.position.y < -1.30, "Entered men's washroom through the first right-hand door (pos=%s)" % str(walker.position))
@@ -136,21 +149,33 @@ func _run() -> void:
 	await walk_toward(Vector2(0.0, -13.20))
 	check(walker.position.y >= 0.85 and absf(walker.position.x) < 0.8, "Walked up stage stairs onto center stage (pos=%s)" % str(walker.position))
 
-	# Route 6: Movable tables check
-	print("[Route 6] Movable Tables Registry & Grab/Cancel")
+	# Route 6: Coat Check window, movable tables registry, Tables Menu & create/delete
+	print("[Route 6] Coat Check Window & Movable Tables Registry / Menu")
+	check(scene.find_child("CoatCheckSillTop", true, false) != null, "Enclosed Coat Check pass-through window sill present")
 	var mover: Node = scene.find_child("TableMover", true, false)
 	check(mover != null, "TableMover attached")
-	var tdict: Dictionary = mover.get("tables")
-	check(tdict.size() == 14, "All 14 tables registered as movable (count=%d)" % tdict.size())
+	var tdict: Dictionary = mover.get("tables") as Dictionary
+	var start_count: int = tdict.size()
+	check(start_count == 14, "All 14 default tables registered as movable (count=%d)" % start_count)
 	check(tdict.values().all(func(info: Dictionary) -> bool:
 		return info.node.position.is_equal_approx(info.default_pos) and is_equal_approx(info.node.rotation.y, info.default_yaw)
 	), "Route checks use the original table positions and rotations")
 	var sample_t: Node3D = tdict["BarDanceEdgeStadiumTableA"].node
-	var orig_pos := sample_t.position
+	var def_pos: Vector3 = tdict["BarDanceEdgeStadiumTableA"].default_pos
+	check(def_pos.x < -3.8 and def_pos.z < -4.5 and def_pos.z > -5.2 and absf(def_pos.y) < 0.05, "L-couch stadium table defaults grounded in front of L-couch (%s)" % str(def_pos))
+	var orig_pos: Vector3 = sample_t.position
 	mover.call("grab", sample_t)
 	sample_t.position = orig_pos + Vector3(0.5, 0.0, 0.0)
 	mover.call("cancel_grab")
 	check(sample_t.position.is_equal_approx(orig_pos), "Grab + cancel restored table position cleanly")
+	mover.call("set_menu_open", true, false)
+	check(bool(mover.get("menu_open")), "Tables menu opens cleanly")
+	mover.call("set_menu_open", false, false)
+	check(not bool(mover.get("menu_open")), "Tables menu closes cleanly")
+	var created: Node3D = mover.call("spawn_table", "round_cocktail", Vector3(0.0, 0.0, -7.0), 0.0) as Node3D
+	check(created != null and (mover.get("tables") as Dictionary).size() == start_count + 1, "Spawned new table via factory")
+	var deleted_ok: bool = bool(mover.call("delete_table", created))
+	check(deleted_ok and (mover.get("tables") as Dictionary).size() == start_count, "Deleted spawned table cleanly")
 
 	if failures.is_empty():
 		print("ALL PUBLIC ZAPHODS V2 CHECKS PASSED!")

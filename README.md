@@ -47,6 +47,11 @@ Click inside the window and move your mouse to look around. Hold **W** to walk f
 | --- | --- |
 | Walk forward or backward | W or S |
 | Step left or right | A or D |
+| Sprint | Hold Shift |
+| Move or place a table | E or Right-Click |
+| Rotate a held table | Mouse Wheel, Q or Z |
+| Open the Tables Menu (create / delete) | T |
+| Delete the aimed or held table | Del |
 | Jump to an indoor view | 1 through 6 |
 | See York Street and the entrance | 7, 8, 9 or 0 |
 | Visit the neighbouring storefronts | F3 through F7 |
@@ -61,8 +66,12 @@ On some keyboards, hold **Fn** while pressing a function key.
 
 This is a work in progress built from memories, photos and estimated measurements. The interior aims for 2014–2016. The club frontage draws on the 2007 era, and parts of the surrounding street use 2026 references. The stairs, room sizes and sightlines still need checking. Neighbouring shops are scenery.
 
-## Want to build it with us?
+## Contributing & development
 
-**Programmers, game developers and digital artists are very welcome.** We’d love help with movement, accessible controls, lighting, furniture, worn textures and signs. [Start here](CONTRIBUTING.md) or [browse the issues](https://github.com/CraigThomasParsons/zaphods-revisited/issues).
+Pull requests, bug reports, and layout fixes are welcome.
+
+- **Developer setup:** [DEVELOPMENT.md](DEVELOPMENT.md)
+- **Contribution guidelines:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Open issues:** [GitHub Issues](https://github.com/CraigThomasParsons/zaphods-revisited/issues)
 
 The original work is free to use, change, sell and share under [Zero-Clause BSD](LICENSE). See [credits and separate terms](NOTICES.md) for city data, the engine and third-party rights.

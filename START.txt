@@ -6,7 +6,8 @@ On Linux run ./Zaphods.x86_64 from the extracted folder.
 
 Click inside the window. Move your mouse to look around.
 Hold W to walk forward. A and D move sideways. S walks backwards.
-Try 3 to visit the bar or 9 to see the sign from across the street.
+Aim at any table and press E or Right-Click to move it (Wheel, Q or Z rotates, X cancels, BackSpace resets all tables).
+Try 1-6 for indoor views, 7-0 for York Street, F3-F7 for neighbouring storefronts, or F2 for the 2D floor plan.
 R takes you home to the sidewalk. Esc frees the mouse so you can close the window.
 
 Remember where something used to be? Please tell us!

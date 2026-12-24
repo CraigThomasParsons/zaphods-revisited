@@ -10,18 +10,16 @@ A small correction is a real contribution. [Share a memory](https://github.com/C
 
 1. Download the standard [Godot 4.8 editor](https://godotengine.org/download/archive/4.8-stable/) and a copy of this repository.
 2. In Godot choose Import, select `game/project.godot` and open it.
-3. Press F5. The main scene is `trial.tscn`. Layout A is the default. B is a historical comparison.
+3. Press F5. The main scene is `main_v2.tscn` (combining the v2 interior and movable tables with the York Street exterior). Legacy `trial.tscn` remains in the repo for comparison.
 
-The interior starts in `game/maps` at 32 map units per metre. Look in `venue.gd` and `trial.gd` for geometry, `A.json` for extra furnishings, `walker.gd` for movement and `frontages.gd` and `shops.gd` for the street. Leave the GLB import mode on Keep File because the street loads it directly.
+The v2 interior lives in `venue_v2.gd`, `table_mover.gd`, `floor_plan_v2.gd`, and `camera_poses_v2.gd`, with movement in `walker.gd` and York Street in `york.gd`, `frontages.gd`, and `shops.gd`. The 27 York storefront facade loads from `game/maps/zaphods_27_york_starter.map` at 32 map units per metre. Leave the GLB import mode on Keep File because the street loads it directly.
 
 ## Test a change
 
 From the repository root, after importing, run these commands with Godot on your PATH.
 
 ```sh
-godot --headless --path game --fixed-fps 60 --script res://smoke.gd
-godot --headless --path game --fixed-fps 60 --script res://route.gd
-godot --headless --path game --fixed-fps 60 --script res://route.gd -- --shared
+godot --headless --path game --fixed-fps 60 --script res://check_v2.gd
 ```
 
 Walk from the entrance to the stage and back. For a visual change, include a screenshot from one of the numbered views. Make a fork and submit a pull request for one change at a time. Only submit original work you can release under 0BSD or clearly document third-party rights before proposing an addition. Leave reference photos out of the game files.

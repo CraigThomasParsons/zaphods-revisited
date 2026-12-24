@@ -15,7 +15,7 @@ Start under the sign on York Street. Head past coat check, find the bar and look
 
 This free, unofficial fan reconstruction mixes a 2014–2016 interior with York Street references from several eras. It’s a work in progress. If we’ve put the stairs in the wrong place, please tell us! We especially need memories of the entrance, booths and DJ area. Artists, programmers and game developers are welcome.
 
-Download the ZIP for your computer, extract the whole folder and open Zaphods. The Windows and Mac builds have no verified publisher signature. The Mac build is not notarized. Click to look around, walk with WASD, press 9 to see the sign, R to reset and Esc to free the mouse.
+Download the ZIP for your computer, extract the whole folder and open Zaphods. The Windows and Mac builds have no verified publisher signature. The Mac build is not notarized. Click to look around, walk with WASD, press E or Right-Click while aiming at any table to move and rotate it (Wheel/Q/Z), press 1-6 for indoor views, 9 to see the sign, F2 for the floor plan, R to reset and Esc to free the mouse.
 
 [Help us remember](https://github.com/CraigThomasParsons/zaphods-revisited/issues/new?template=memory.md) · [Source, instructions and credits](https://github.com/CraigThomasParsons/zaphods-revisited)
 

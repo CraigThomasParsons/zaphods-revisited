@@ -4,9 +4,7 @@ cd "$(dirname "$0")/.."
 mkdir -p dist
 build=$(mktemp -d "$PWD/dist/build.XXXXXXXX")
 godot --headless --path game --import
-godot --headless --fixed-fps 60 --path game --script res://smoke.gd
-godot --headless --path game --fixed-fps 60 --script res://route.gd
-godot --headless --path game --fixed-fps 60 --script res://route.gd -- --shared
+godot --headless --fixed-fps 60 --path game --script res://check_v2.gd
 godot --headless --script tools/notices.gd > "$build/GODOT.txt"
 grep -q 'Permission is hereby granted' "$build/GODOT.txt"
 for os in Linux Windows macOS; do

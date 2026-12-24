@@ -10,6 +10,7 @@ grep -q 'Permission is hereby granted' "$build/GODOT.txt"
 for os in Linux Windows macOS; do
   mkdir "$build/$os"
   cp LICENSE NOTICES.md "$build/GODOT.txt" START.txt "$build/$os/"
+  sed -n 's/^config\/version="\(.*\)"$/\1/p' game/project.godot > "$build/$os/VERSION.txt"
   case "$os" in
     Linux) file=Zaphods.x86_64 ;;
     Windows) file=Zaphods.exe ;;

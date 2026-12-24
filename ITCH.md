@@ -1,9 +1,11 @@
 # Publish Zaphod’s Revisited on itch.io
 
-1. Sign in and [create a project](https://itch.io/game/new). Use **Zaphod’s Revisited**, slug **zaphods-revisited**, classification **Games**, kind **Downloadable**, status **In development**, and pricing **No payments**. Keep it in draft while testing.
-2. Use the copy below. Add the street, bar and dance floor images from [screenshots](screenshots). Choose the appropriate content disclosure for any AI-assisted material.
-3. Upload the three release ZIP files separately and select the matching operating system for each. Alternatively, run `butler login` then `tools/itch.sh YOUR-ACCOUNT/zaphods-revisited 0.1.0` with the built files in dist. [Butler upload guide](https://itch.io/docs/butler/pushing.html).
-4. Preview the page, check the downloads, set visibility to Public and save. Add the live link to the README.
+The [project page](https://craigtparsons.itch.io/the-ottawa-zaphods-experience) uses the slug **the-ottawa-zaphods-experience**. Configure it as a free downloadable game in development. Check the draft before making it public.
+
+1. Use the copy below. Add the street, bar and dance floor images from [screenshots](screenshots). Choose the appropriate content disclosures.
+2. Follow the [automatic mirroring instructions](.github/RELEASES.md#connect-or-retry-itchio). The workflow uploads three desktop channels using [butler](https://itch.io/docs/butler/pushing.html).
+3. As a fallback, download the three ZIPs from the [latest GitHub release](https://github.com/CraigThomasParsons/zaphods-revisited/releases/latest), upload them separately and select the matching platform for each.
+4. Preview the listing, check the downloads, then set visibility to Public and save when ready.
 
 ## Short description
 

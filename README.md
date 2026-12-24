@@ -33,7 +33,7 @@ You need a computer, a keyboard and a mouse or trackpad. Pick your download abov
 
 These early builds have no verified publisher signature. The Mac app hasn’t been notarized by Apple. If you see a warning, check that you downloaded from [our releases](https://github.com/CraigThomasParsons/zaphods-revisited/releases). [Apple explains Mac warnings here](https://support.apple.com/en-us/102445). If unsure, stop and [ask us for help](https://github.com/CraigThomasParsons/zaphods-revisited/issues/new).
 
-**Linux (x86-64)** — Extract the ZIP and run `./Zaphods.x86_64` in that folder. If needed, run `chmod +x Zaphods.x86_64` first.
+**Linux (x86-64)** Extract the ZIP and run `./Zaphods.x86_64` in that folder. If needed, run `chmod +x Zaphods.x86_64` first.
 
 ### Your first minute
 

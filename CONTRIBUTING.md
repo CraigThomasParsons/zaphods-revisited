@@ -28,4 +28,6 @@ Walk from the entrance to the stage and back. For a visual change, include a scr
 
 ## Make downloads
 
+[Automated builds and releases](.github/RELEASES.md) explains how to get test downloads, review screenshots and publish a version.
+
 On Linux install matching standard Godot 4.8 export templates, Bash, zip, unzip and sha256sum. Run `tools/build.sh` from the repository root. The three archives and their checksums appear in `dist/`. Keep the credit files with each build. See [itch.io setup](ITCH.md).

@@ -1,0 +1,100 @@
+name: Walkthrough
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Test and package walkthrough
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check release tag against main and project version
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+          grep -Fx "config/version=\"${GITHUB_REF_NAME#v}\"" game/project.godot
+      - name: Install virtual display and software rendering
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth libgl1-mesa-dri zip unzip
+      - name: Verify and install Godot 4.8 and export templates
+        run: tools/setup-ci.sh
+      - name: Test routes and export desktop builds
+        run: tools/build.sh
+      - name: Verify packages, start Linux build and render five views
+        run: tools/check-release.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: review-views
+          path: dist/views/*.png
+          if-no-files-found: error
+          retention-days: 14
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop
+          path: |
+            dist/Zaphods-*.zip
+            dist/SHA256SUMS.txt
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    needs: check
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop
+      - name: Publish the tested packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Zaphod’s Revisited ${GITHUB_REF_NAME}" --generate-notes \
+            --notes "Extract the whole ZIP for your computer. Read START.txt before playing. Windows and Mac builds have no verified publisher signature. The Mac app is not notarized." \
+            Zaphods-*.zip SHA256SUMS.txt
+
+  itch:
+    needs: release
+    if: vars.ITCH_TARGET != ''
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop
+          path: dist
+      - name: Install verified itch.io uploader
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL --retry 3 https://broth.itch.zone/butler/linux-amd64/15.26.0/archive/default -o butler.zip
+          echo 'a425dfb5eb9a9fa5a628bceb91bcc04709660d1509302b9c58d23a7537219547  butler.zip' | sha256sum -c -
+          unzip -q butler.zip
+          chmod +x butler
+      - name: Upload all three channels
+        env:
+          BUTLER_API_KEY: ${{ secrets.BUTLER_API_KEY }}
+          ITCH_TARGET: ${{ vars.ITCH_TARGET }}
+          BUTLER: ${{ runner.temp }}/butler
+        run: |
+          : "${BUTLER_API_KEY:?Set the BUTLER_API_KEY repository secret}"
+          tools/itch.sh "$ITCH_TARGET" "${GITHUB_REF_NAME#v}"

@@ -1,0 +1,1700 @@
+extends Node3D
+## Zaphod Beeblebrox at 27 York Street: Walkthrough v2 (Sketch + Photo Synthesis)
+## Coordinate system (matches exterior York Street & 27 York facade):
+##   X: -5.80 (West / Bar / Left) .. +5.80 (East / Holodeck / DJ / Right) -> 11.60 m clear width
+##   Z: +10.25 (South / York St interior wall) .. -16.25 (North / rear stage wall) -> 26.50 m deep
+##   Y: 0.00 = sidewalk, vestibule, lobby, center walkway & dance floor
+##      +0.54 = raised bar deck, Holodeck, step-up booths, DJ booth (3 x 0.18 m risers)
+##      +0.18 = left dance-floor banquette riser
+##      +0.91 = main stage (3 ft)
+##      -1.28 = basement WC stair landing
+## Ceilings:
+##   3.08 m continuous 2'x4' acoustic drop-tile ceiling across front & middle lounge (Z: +10.25..-4.40)
+##   4.30 m dark open club ceiling over dance floor & stage (Z: -4.40..-16.25)
+
+const Walker = preload("res://walker.gd")
+const Views = preload("res://camera_poses_v2.gd")
+const FloorPlan = preload("res://floor_plan_v2.gd")
+const TableMover = preload("res://table_mover.gd")
+
+const MAP_PATH := "res://maps/zaphods_27_york_starter.map"
+const TEX_DIR := "res://assets/textures/starter/"
+const U := 1.0 / 32.0
+
+# Room bounds
+const X_LEFT := -5.80
+const X_RIGHT := 5.80
+const Z_FRONT := 10.25
+const Z_LOUNGE_END := -4.40
+const Z_BACK := -16.25
+const LOUNGE_CEIL_Y := 3.08
+const CLUB_CEIL_Y := 4.30
+const DECK_Y := 0.54
+const STAGE_Y := 0.91
+
+# Palette
+const CYAN := Color(0.25, 0.95, 1.0)
+const PINK := Color(1.0, 0.20, 0.75)
+const AMBER := Color(1.0, 0.72, 0.38)
+const WARM := Color(1.0, 0.78, 0.50)
+const UV_MAGENTA := Color(0.84, 0.24, 1.0)
+const UV_BLUE := Color(0.32, 0.42, 1.0)
+const RED := Color(1.0, 0.16, 0.12)
+const DEEP_RED := Color(0.95, 0.03, 0.02)
+const STAIR_WARM := Color(1.0, 0.72, 0.36)
+const COOL_WHITE := Color(0.78, 0.94, 1.0)
+const GREEN_NEON := Color(0.25, 1.0, 0.48)
+
+var player: CharacterBody3D
+var location: Label
+var hud_panel: ColorRect
+var help_label: Label
+var hud_visible := true
+var textures := {}
+var materials := {}
+var groups := {}
+
+func _ready() -> void:
+	setup_environment()
+	build_exterior_facade_from_map()
+	add_facade_details()
+	add_street()
+	build_shell_and_ceilings()
+	build_vestibule_wc_and_coat_check()
+	build_raised_bar_zone()
+	build_holodeck_and_right_booths()
+	build_center_columns()
+	build_left_dancefloor_benches()
+	build_angled_dj_booth_and_east_wall()
+	build_dancefloor_pillars_and_stage()
+	add_lighting()
+	make_walker()
+	make_hud()
+	var mover := TableMover.new()
+	mover.name = "TableMover"
+	add_child(mover)
+
+# ---------- helpers (compatible with york.gd & frontages.gd) ----------
+
+func map_to_godot(p: Vector3) -> Vector3:
+	return Vector3(p.x * U, p.z * U, -p.y * U)
+
+func group_node(gname: String) -> Node3D:
+	if groups.has(gname):
+		return groups[gname]
+	var g := Node3D.new()
+	g.name = gname
+	add_child(g)
+	groups[gname] = g
+	return g
+
+func texture(tname: String) -> Texture2D:
+	if not textures.has(tname):
+		textures[tname] = load(TEX_DIR + tname + ".png")
+	return textures[tname]
+
+func tex_material(tname: String, tile_m: float, emission := Color.BLACK, energy := 0.0) -> StandardMaterial3D:
+	var id := "%s|%.3f|%s|%.2f" % [tname, tile_m, str(emission), energy]
+	if materials.has(id):
+		return materials[id]
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = texture(tname)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
+	m.roughness = 0.88
+	if tile_m > 0.0:
+		m.uv1_triplanar = true
+		m.uv1_world_triplanar = true
+		m.uv1_scale = Vector3.ONE / tile_m
+	if energy > 0.0:
+		m.emission_enabled = true
+		m.emission = emission
+		m.emission_energy_multiplier = energy
+	materials[id] = m
+	return m
+
+func flat_material(color: Color, energy := 0.0, unshaded := false) -> StandardMaterial3D:
+	var id := "flat|%s|%.2f|%s" % [color.to_html(), energy, str(unshaded)]
+	if materials.has(id):
+		return materials[id]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = 0.78
+	if energy > 0.0:
+		m.emission_enabled = true
+		m.emission = color
+		m.emission_energy_multiplier = energy
+	if unshaded:
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	materials[id] = m
+	return m
+
+func add_box(parent: Node, center: Vector3, size: Vector3, mat: Material, solid := true, node_name := "") -> Node3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	var visual := MeshInstance3D.new()
+	visual.mesh = mesh
+	visual.material_override = mat
+	var holder: Node3D
+	if solid:
+		var body := StaticBody3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = size
+		var col := CollisionShape3D.new()
+		col.shape = shape
+		body.add_child(col)
+		body.add_child(visual)
+		holder = body
+	else:
+		holder = visual
+	if node_name != "":
+		holder.name = node_name
+	parent.add_child(holder)
+	holder.position = center
+	return holder
+
+func box_bounds(parent: Node, x0: float, x1: float, y0: float, y1: float, z0: float, z1: float, mat: Material, solid := true, node_name := "") -> Node3D:
+	var c := Vector3((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5)
+	var s := Vector3(absf(x1 - x0), absf(y1 - y0), absf(z1 - z0))
+	return add_box(parent, c, s, mat, solid, node_name)
+
+func register_movable_table(table_root: Node3D, label: String) -> Node3D:
+	table_root.add_to_group("movable_table")
+	table_root.set_meta("table_label", label)
+	for child in table_root.find_children("*", "StaticBody3D", true, false):
+		child.set_meta("movable_table_root", table_root)
+	return table_root
+
+func deco(parent: Node, center: Vector3, size: Vector3, mat: Material, node_name := "") -> Node3D:
+	return add_box(parent, center, size, mat, false, node_name)
+
+## Extrude a convex 2D XZ polygon from y0 to y1 with outward normals and exact convex collision.
+func add_prism(parent: Node, pts_xz: Array, y0: float, y1: float, mat: Material, solid := true, node_name := "") -> Node3D:
+	var n := pts_xz.size()
+	var area := 0.0
+	for i in range(n):
+		var a: Vector2 = pts_xz[i]
+		var b: Vector2 = pts_xz[(i + 1) % n]
+		area += a.x * b.y - b.x * a.y
+	# Godot SurfaceTool uses CW front-face winding: when viewed from +Y onto (X right, Z south),
+	# signed area = sum(a.x*b.y - b.x*a.y) > 0 is CW -> top cap faces +Y and side walls face outward!
+	var poly: Array[Vector2] = []
+	if area < 0.0:
+		for i in range(n - 1, -1, -1):
+			poly.append(pts_xz[i])
+	else:
+		for i in range(n):
+			poly.append(pts_xz[i])
+
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Top cap (+Y normal, CW from above)
+	for i in range(1, n - 1):
+		var v0 := Vector3(poly[0].x, y1, poly[0].y)
+		var v1 := Vector3(poly[i].x, y1, poly[i].y)
+		var v2 := Vector3(poly[i + 1].x, y1, poly[i + 1].y)
+		st.set_normal(Vector3.UP)
+		st.set_uv(Vector2(v0.x, v0.z))
+		st.add_vertex(v0)
+		st.set_uv(Vector2(v1.x, v1.z))
+		st.add_vertex(v1)
+		st.set_uv(Vector2(v2.x, v2.z))
+		st.add_vertex(v2)
+	# Side walls (outward normal for CW polygon in XZ)
+	for i in range(n):
+		var p0: Vector2 = poly[i]
+		var p1: Vector2 = poly[(i + 1) % n]
+		var edge := p1 - p0
+		var norm := Vector3(edge.y, 0.0, -edge.x).normalized()
+		var t0 := Vector3(p0.x, y1, p0.y)
+		var t1 := Vector3(p1.x, y1, p1.y)
+		var b0 := Vector3(p0.x, y0, p0.y)
+		var b1 := Vector3(p1.x, y0, p1.y)
+		st.set_normal(norm)
+		st.set_uv(Vector2(0, 1)); st.add_vertex(t0)
+		st.set_uv(Vector2(1, 0)); st.add_vertex(b1)
+		st.set_uv(Vector2(0, 0)); st.add_vertex(b0)
+		st.set_normal(norm)
+		st.set_uv(Vector2(0, 1)); st.add_vertex(t0)
+		st.set_uv(Vector2(1, 1)); st.add_vertex(t1)
+		st.set_uv(Vector2(1, 0)); st.add_vertex(b1)
+	var mesh := st.commit()
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	var holder: Node3D = mi
+	if solid:
+		var body := StaticBody3D.new()
+		var col := CollisionShape3D.new()
+		var shape := ConvexPolygonShape3D.new()
+		var cpts := PackedVector3Array()
+		for p in poly:
+			cpts.append(Vector3(p.x, y0, p.y))
+			cpts.append(Vector3(p.x, y1, p.y))
+		shape.points = cpts
+		col.shape = shape
+		body.add_child(col)
+		body.add_child(mi)
+		holder = body
+	if node_name != "":
+		holder.name = node_name
+	parent.add_child(holder)
+	return holder
+
+func add_cyl(parent: Node, pos: Vector3, radius: float, height: float, mat: Material, solid := false, node_name := "") -> Node3D:
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = radius
+	cyl.bottom_radius = radius
+	cyl.height = height
+	cyl.radial_segments = 20
+	var mi := MeshInstance3D.new()
+	mi.mesh = cyl
+	mi.material_override = mat
+	var holder: Node3D = mi
+	if solid:
+		var body := StaticBody3D.new()
+		var cs := CylinderShape3D.new()
+		cs.radius = radius
+		cs.height = height
+		var col := CollisionShape3D.new()
+		col.shape = cs
+		body.add_child(col)
+		body.add_child(mi)
+		holder = body
+	if node_name != "":
+		holder.name = node_name
+	parent.add_child(holder)
+	holder.position = pos
+	return holder
+
+func lamp(parent: Node, p: Vector3, c: Color, distance: float, strength: float, node_name := "") -> OmniLight3D:
+	var l := OmniLight3D.new()
+	l.light_color = c
+	l.light_energy = strength
+	l.omni_range = distance
+	l.omni_attenuation = 1.25
+	if node_name != "":
+		l.name = node_name
+	parent.add_child(l)
+	l.position = p
+	return l
+
+func label3d(parent: Node, text: String, p: Vector3, px: float, tint: Color, vertical := false) -> Label3D:
+	var l := Label3D.new()
+	l.text = text
+	l.font_size = 96
+	l.pixel_size = px
+	l.modulate = tint
+	l.outline_size = 6
+	l.outline_modulate = Color(0.05, 0.05, 0.05)
+	l.shaded = false
+	parent.add_child(l)
+	l.position = p
+	if vertical:
+		l.rotation.z = PI / 2.0
+	return l
+
+func ramp(parent: Node, x0: float, x1: float, z_low: float, z_high: float, y_low: float, y_high: float, node_name: String) -> void:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	var shape := ConvexPolygonShape3D.new()
+	var pts := PackedVector3Array()
+	var bottom := minf(y_low, y_high) - 0.6
+	for x in [x0, x1]:
+		pts.append(Vector3(x, y_low, z_low))
+		pts.append(Vector3(x, y_high, z_high))
+		pts.append(Vector3(x, bottom, z_low))
+		pts.append(Vector3(x, bottom, z_high))
+	shape.points = pts
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	body.add_child(col)
+	parent.add_child(body)
+
+func ramp_x(parent: Node, x_a: float, x_b: float, z0: float, z1: float, y_a: float, y_b: float, node_name: String) -> void:
+	var body := StaticBody3D.new()
+	body.name = node_name
+	var shape := ConvexPolygonShape3D.new()
+	var pts := PackedVector3Array()
+	var bottom := minf(y_a, y_b) - 0.6
+	for z in [z0, z1]:
+		pts.append(Vector3(x_a, y_a, z))
+		pts.append(Vector3(x_b, y_b, z))
+		pts.append(Vector3(x_a, bottom, z))
+		pts.append(Vector3(x_b, bottom, z))
+	shape.points = pts
+	var col := CollisionShape3D.new()
+	col.shape = shape
+	body.add_child(col)
+	parent.add_child(body)
+
+## Visual + walkable stairs along Z from (z_base, y_base) to (z_top, y_top).
+func add_stairs_z(parent: Node, x0: float, x1: float, z_base: float, z_top: float, y_base: float, y_top: float, steps_n: int, node_name: String, glow_color := STAIR_WARM) -> void:
+	var tread_mat := flat_material(Color(0.18, 0.14, 0.16))
+	var nosing_mat := flat_material(glow_color, 1.55)
+	var dy := (y_top - y_base) / float(steps_n)
+	for i in range(steps_n):
+		var za := lerpf(z_base, z_top, float(i) / float(steps_n))
+		var zb := lerpf(z_base, z_top, float(i + 1) / float(steps_n))
+		var yt := y_base + dy * float(i + 1)
+		var yb := minf(y_base, y_top) - 0.05
+		box_bounds(parent, x0, x1, yb, yt, minf(za, zb), maxf(za, zb), tread_mat, false, "%s_tread_%d" % [node_name, i])
+		var lip_z := za if z_base < z_top else za - 0.032
+		if z_base > z_top:
+			lip_z = za - 0.032
+		box_bounds(parent, x0 + 0.01, x1 - 0.01, yt - 0.008, yt + 0.008, lip_z, lip_z + 0.032, nosing_mat, false, "%s_glow_%d" % [node_name, i])
+	ramp(parent, x0, x1, z_base, z_top, y_base, y_top, node_name + "_Ramp")
+
+## Visual + walkable stairs along X from (x_base, y_base) to (x_top, y_top).
+func add_stairs_x(parent: Node, z0: float, z1: float, x_base: float, x_top: float, y_base: float, y_top: float, steps_n: int, node_name: String, glow_color := STAIR_WARM) -> void:
+	var tread_mat := flat_material(Color(0.18, 0.14, 0.16))
+	var nosing_mat := flat_material(glow_color, 1.55)
+	var dy := (y_top - y_base) / float(steps_n)
+	for i in range(steps_n):
+		var xa := lerpf(x_base, x_top, float(i) / float(steps_n))
+		var xb := lerpf(x_base, x_top, float(i + 1) / float(steps_n))
+		var yt := y_base + dy * float(i + 1)
+		var yb := minf(y_base, y_top) - 0.05
+		box_bounds(parent, minf(xa, xb), maxf(xa, xb), yb, yt, z0, z1, tread_mat, false, "%s_tread_%d" % [node_name, i])
+		var lip_x := xa if x_base < x_top else xa - 0.032
+		box_bounds(parent, lip_x, lip_x + 0.032, yt - 0.008, yt + 0.008, z0 + 0.01, z1 - 0.01, nosing_mat, false, "%s_glow_%d" % [node_name, i])
+	ramp_x(parent, x_base, x_top, z0, z1, y_base, y_top, node_name + "_Ramp")
+
+## Waist-high dark wood pony wall + black vertical spindles + flat top drink rail.
+func add_spindle_drink_rail(parent: Node, p0: Vector2, p1: Vector2, base_y: float, pony_h := 0.54, rail_h := 0.98, solid := true, node_name := "DrinkRail") -> void:
+	var diff := p1 - p0
+	var length := diff.length()
+	if length < 0.05:
+		return
+	var mid := (p0 + p1) * 0.5
+	var yaw := -atan2(diff.y, diff.x) # local +X along p0->p1
+	var holder := Node3D.new()
+	holder.name = node_name
+	holder.position = Vector3(mid.x, base_y, mid.y)
+	holder.rotation.y = yaw
+	parent.add_child(holder)
+
+	var wood_dark := flat_material(Color(0.08, 0.06, 0.07))
+	wood_dark.roughness = 0.42
+	var rail_top_mat := flat_material(Color(0.06, 0.05, 0.06))
+	rail_top_mat.roughness = 0.28
+	var spindle_mat := flat_material(Color(0.11, 0.11, 0.13))
+	spindle_mat.metallic = 0.45
+	spindle_mat.roughness = 0.38
+
+	# Solid pony wall base + collision barrier up to rail height
+	add_box(holder, Vector3(0.0, pony_h * 0.5, 0.0), Vector3(length, pony_h, 0.14), wood_dark, false)
+	add_box(holder, Vector3(0.0, pony_h + 0.02, 0.0), Vector3(length + 0.04, 0.04, 0.18), rail_top_mat, false)
+	# Wide flat drink cap rail (classic Zaphod's 483871466 rail)
+	add_box(holder, Vector3(0.0, rail_h, 0.0), Vector3(length + 0.06, 0.06, 0.24), rail_top_mat, false)
+	# Vertical black spindles between pony wall and top rail
+	var spindle_h := rail_h - pony_h - 0.04
+	var count := maxi(2, int(round(length / 0.36)) + 1)
+	for i in range(count):
+		var lx := lerpf(-length * 0.5 + 0.05, length * 0.5 - 0.05, float(i) / float(count - 1))
+		var post_w := 0.055 if (i == 0 or i == count - 1) else 0.032
+		add_box(holder, Vector3(lx, pony_h + 0.02 + spindle_h * 0.5, 0.0), Vector3(post_w, spindle_h, post_w), spindle_mat, false)
+	if solid:
+		var body := StaticBody3D.new()
+		var shape := BoxShape3D.new()
+		shape.size = Vector3(length, rail_h + 0.05, 0.22)
+		var col := CollisionShape3D.new()
+		col.shape = shape
+		col.position = Vector3(0.0, (rail_h + 0.05) * 0.5, 0.0)
+		body.add_child(col)
+		holder.add_child(body)
+
+# ---------- environment ----------
+
+func setup_environment() -> void:
+	var world := WorldEnvironment.new()
+	world.name = "NightEnvironment"
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.015, 0.02, 0.05)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.42, 0.44, 0.58)
+	env.ambient_light_energy = 0.58
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = true
+	env.glow_intensity = 0.55
+	env.glow_bloom = 0.06
+	env.glow_hdr_threshold = 0.95
+	world.environment = env
+	add_child(world)
+
+# ---------- exterior 27 York facade (imported cleanly from starter map) ----------
+
+func build_exterior_facade_from_map() -> void:
+	var text := FileAccess.get_file_as_string(MAP_PATH)
+	if text.is_empty():
+		push_error("Could not read " + MAP_PATH)
+		return
+	var group := "worldspawn"
+	var in_brush := false
+	var pts: Array[Vector3] = []
+	var face_tex: Array[String] = []
+	var depth := 0
+	var count := 0
+	var facade_parent := group_node("ExteriorFacade")
+	for raw in text.split("\n"):
+		var line := raw.strip_edges()
+		if line.begins_with("//") or line.is_empty():
+			continue
+		if line.begins_with("\"_tb_name\""):
+			group = line.split("\"")[3]
+			continue
+		if line == "{":
+			depth += 1
+			if depth == 2:
+				in_brush = true
+				pts.clear()
+				face_tex.clear()
+			continue
+		if line == "}":
+			if in_brush and group == "confirmed_27_york_facade":
+				var lo := pts[0]
+				var hi := pts[0]
+				for p in pts:
+					lo = lo.min(p)
+					hi = hi.max(p)
+				var a := map_to_godot(Vector3(lo.x, hi.y, lo.z))
+				var b := map_to_godot(Vector3(hi.x, lo.y, hi.z))
+				var center := (a + b) * 0.5
+				var size := (b - a).abs()
+				var tex := face_tex[0]
+				var is_sign := "zaphod_sign" in face_tex
+				var tile := 1.6 if tex == "red_brick" else 1.0
+				var node := add_box(facade_parent, center, size, tex_material(tex, tile), true, "facade_%d" % count)
+				count += 1
+				if is_sign:
+					node.name = "SignBox"
+					add_sign_face(facade_parent, center, size)
+			in_brush = false
+			depth -= 1
+			if depth == 0:
+				group = "worldspawn"
+			continue
+		if in_brush and line.begins_with("("):
+			var parts := line.split(" ", false)
+			for i in range(3):
+				var o := 1 + i * 5
+				pts.append(Vector3(float(parts[o]), float(parts[o + 1]), float(parts[o + 2])))
+			face_tex.append(parts[15])
+	# Exterior sidewalk apron under alcove up to curb
+	box_bounds(facade_parent, -6.0, 6.0, -0.5, 0.0, Z_FRONT, 16.0, tex_material("concrete_sidewalk", 2.0), true, "AlcoveSidewalk")
+
+func add_sign_face(parent: Node, center: Vector3, size: Vector3) -> void:
+	var quad := QuadMesh.new()
+	quad.size = Vector2(size.x, size.y)
+	var mi := MeshInstance3D.new()
+	mi.name = "ZaphodSignFace"
+	mi.mesh = quad
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = texture("zaphod_sign")
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	m.emission_enabled = true
+	m.emission_texture = texture("zaphod_sign")
+	m.emission = Color(1.0, 0.84, 0.58)
+	m.emission_energy_multiplier = 0.28
+	m.roughness = 0.55
+	mi.material_override = m
+	parent.add_child(mi)
+	mi.position = center + Vector3(0, 0, size.z * 0.5 + 0.01)
+
+func add_facade_details() -> void:
+	var f := group_node("ExteriorFacade")
+	var olive := tex_material("olive_trim", 1.0)
+	label3d(f, "2\n7", Vector3(-5.625, 2.55, 12.64), 0.006, Color(0.95, 0.9, 0.75))
+
+	# Slatted wooden alcove soffit + pot lights
+	var slat_wood := flat_material(Color(0.36, 0.22, 0.12))
+	var z := 12.05
+	while z > 10.55:
+		deco(f, Vector3(-3.18, 3.33, z), Vector3(4.55, 0.06, 0.09), slat_wood)
+		z -= 0.22
+	deco(f, Vector3(-3.18, 3.37, 11.3), Vector3(4.6, 0.02, 1.7), slat_wood)
+	var pot := flat_material(Color(1.0, 0.85, 0.6), 3.0)
+	for p in [Vector3(-4.4, 3.3, 11.7), Vector3(-3.2, 3.3, 11.7), Vector3(-2.0, 3.3, 11.7), Vector3(-3.2, 3.3, 10.9)]:
+		add_cyl(f, p, 0.09, 0.03, pot, false)
+
+	# Alcove storefront window + Heineken-style green/pink neon nod
+	var glass := flat_material(Color(0.08, 0.07, 0.12))
+	glass.metallic = 0.3
+	glass.roughness = 0.15
+	deco(f, Vector3(-4.35, 1.5, 10.51), Vector3(1.5, 1.8, 0.03), glass)
+	deco(f, Vector3(-4.35, 2.43, 10.52), Vector3(1.62, 0.07, 0.05), olive)
+	deco(f, Vector3(-4.35, 0.57, 10.52), Vector3(1.62, 0.07, 0.05), olive)
+	deco(f, Vector3(-5.13, 1.5, 10.52), Vector3(0.07, 1.9, 0.05), olive)
+	deco(f, Vector3(-3.57, 1.5, 10.52), Vector3(0.07, 1.9, 0.05), olive)
+	deco(f, Vector3(-4.35, 2.05, 10.54), Vector3(0.85, 0.04, 0.02), flat_material(GREEN_NEON, 2.8, true))
+	deco(f, Vector3(-4.35, 1.90, 10.54), Vector3(0.75, 0.03, 0.02), flat_material(RED, 2.2, true))
+
+	# Patron entrance doorway surround
+	deco(f, Vector3(-3.28, 1.094, 10.52), Vector3(0.08, 2.188, 0.12), olive)
+	deco(f, Vector3(-1.72, 1.094, 10.52), Vector3(0.08, 2.188, 0.12), olive)
+	deco(f, Vector3(-2.5, 2.228, 10.52), Vector3(1.64, 0.08, 0.12), olive)
+
+	# Right service bay vent grille & floodlight
+	var metal := tex_material("metal_nosing", 0.5)
+	deco(f, Vector3(2.2, 2.75, 10.51), Vector3(1.1, 0.7, 0.04), flat_material(Color(0.12, 0.12, 0.13)))
+	var vy := 2.46
+	while vy < 3.08:
+		deco(f, Vector3(2.2, vy, 10.54), Vector3(1.04, 0.035, 0.04), metal)
+		vy += 0.1
+	deco(f, Vector3(4.3, 3.15, 10.56), Vector3(0.28, 0.18, 0.16), flat_material(Color(0.1, 0.1, 0.1)))
+	deco(f, Vector3(4.3, 3.1, 10.65), Vector3(0.22, 0.12, 0.02), flat_material(Color(1.0, 0.9, 0.7), 3.0))
+
+	# Full-width cornice neon tubes: cyan over pink
+	for item in [[4.66, CYAN, "NeonTubeCyan"], [4.56, PINK, "NeonTubePink"]]:
+		var tube := CylinderMesh.new()
+		tube.top_radius = 0.055
+		tube.bottom_radius = 0.055
+		tube.height = 11.0
+		tube.radial_segments = 10
+		var mi := MeshInstance3D.new()
+		mi.name = item[2]
+		mi.mesh = tube
+		mi.material_override = flat_material(item[1], 1.65, true)
+		mi.rotation.z = PI / 2.0
+		mi.position = Vector3(0.0, item[0], 13.0)
+		f.add_child(mi)
+
+func add_street() -> void:
+	if ResourceLoader.exists("res://york.gd"):
+		var street := preload("res://york.gd").new()
+		street.name = "YorkStreet"
+		add_child(street)
+
+# ---------- interior shell & dual ceilings ----------
+
+func make_drop_ceiling_material() -> StandardMaterial3D:
+	# Procedural 2'x4' acoustic ceiling tile texture with dark T-bar grid
+	var w := 256
+	var h := 128
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for py in range(h):
+		for px in range(w):
+			var edge := (px < 4 or px >= w - 3 or py < 4 or py >= h - 3)
+			if edge:
+				img.set_pixel(px, py, Color(0.18, 0.16, 0.19))
+			else:
+				var speck := ((px * 37 + py * 91) % 19) * 0.004
+				img.set_pixel(px, py, Color(0.72 - speck, 0.67 - speck, 0.66 - speck))
+	var tex := ImageTexture.create_from_image(img)
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.roughness = 0.92
+	m.uv1_triplanar = true
+	m.uv1_world_triplanar = true
+	m.uv1_scale = Vector3(1.0 / 1.22, 1.0, 1.0 / 0.61) # 4 ft x 2 ft acoustic tiles!
+	return m
+
+func build_shell_and_ceilings() -> void:
+	var s := group_node("InteriorShell")
+	var floor_mat := tex_material("dancefloor_dark", 1.2)
+	var wall_dark := flat_material(Color(0.11, 0.095, 0.13))
+	wall_dark.roughness = 0.88
+	var ceil_dark := flat_material(Color(0.045, 0.042, 0.058))
+
+	# Full continuous main ground slab (WC stairwell descends WEST under the neighboring building!)
+	box_bounds(s, X_LEFT, X_RIGHT, -0.50, 0.0, Z_BACK, Z_FRONT, floor_mat, true, "MainFloorSlab")
+
+	# Perimeter walls (11.60 m clear width; West wall opens at Z:+5.10..+6.55 for stairs down under neighboring building!)
+	box_bounds(s, -6.05, X_LEFT, 0.0, CLUB_CEIL_Y, Z_BACK, 5.10, wall_dark, true, "WestWallNorth")
+	box_bounds(s, -6.05, X_LEFT, 0.0, CLUB_CEIL_Y, 6.55, Z_FRONT + 0.25, wall_dark, true, "WestWallSouth")
+	box_bounds(s, -6.05, X_LEFT, 2.35, CLUB_CEIL_Y, 5.10, 6.55, wall_dark, true, "WestWallWCLintel")
+	box_bounds(s, X_RIGHT, 6.05, 0.0, CLUB_CEIL_Y, Z_BACK, Z_FRONT + 0.25, wall_dark, true, "EastWall")
+	box_bounds(s, -6.05, 6.05, 0.0, CLUB_CEIL_Y, Z_BACK - 0.25, Z_BACK, wall_dark, true, "NorthRearWall")
+	# Front interior wall fills meeting the facade cheeks
+	box_bounds(s, -6.00, -5.48, 0.0, CLUB_CEIL_Y, Z_FRONT, Z_FRONT + 0.26, wall_dark, true, "FrontCheekWest")
+	box_bounds(s, 5.48, 6.00, 0.0, CLUB_CEIL_Y, Z_FRONT, Z_FRONT + 0.26, wall_dark, true, "FrontCheekEast")
+	# Front wall upper seal above facade (Y 3.35..4.30)
+	box_bounds(s, -6.00, 6.00, 3.35, CLUB_CEIL_Y, Z_FRONT, Z_FRONT + 0.26, wall_dark, true, "FrontUpperWall")
+
+	# Full-width 2'x4' acoustic drop-tile ceiling over front & middle lounge (Z: +10.25 .. -4.40)
+	var tile_mat := make_drop_ceiling_material()
+	box_bounds(s, X_LEFT, X_RIGHT, LOUNGE_CEIL_Y, LOUNGE_CEIL_Y + 0.10, Z_LOUNGE_END, Z_FRONT, tile_mat, true, "LoungeDropCeiling")
+
+	# Recessed round pot lights & HVAC vents across the drop ceiling (matches default.jpg & 483871466)
+	var pot_rim := flat_material(Color(0.08, 0.08, 0.09))
+	var pot_warm := flat_material(Color(1.0, 0.85, 0.65), 2.4, true)
+	var pot_pink := flat_material(Color(1.0, 0.48, 0.86), 2.2, true)
+	var vent_mat := flat_material(Color(0.32, 0.30, 0.34))
+	for pz: float in [9.0, 6.8, 4.4, 2.0, -0.4, -2.8]:
+		for px: float in [-3.8, -0.4, 2.6, 4.7]:
+			if px < -3.0 and pz < 4.5 and pz > -3.5:
+				continue # inside bar soffit area
+			add_cyl(s, Vector3(px, LOUNGE_CEIL_Y - 0.008, pz), 0.11, 0.018, pot_rim)
+			var is_pink: bool = (px > 1.5 and pz < 5.0 and pz > -1.0)
+			add_cyl(s, Vector3(px, LOUNGE_CEIL_Y - 0.014, pz), 0.075, 0.012, pot_pink if is_pink else pot_warm)
+	for vp in [Vector3(1.8, LOUNGE_CEIL_Y - 0.015, 3.8), Vector3(3.4, LOUNGE_CEIL_Y - 0.015, -1.4), Vector3(-0.6, LOUNGE_CEIL_Y - 0.015, 1.0)]:
+		deco(s, vp, Vector3(0.56, 0.03, 0.56), vent_mat, "CeilingHVACVent")
+		deco(s, vp - Vector3(0, 0.012, 0), Vector3(0.42, 0.015, 0.42), pot_rim)
+
+	# Ceiling step-up bulkhead & blue/UV backlit slatted transom at Z = -4.40 (matches a2rw1nrbg69i1 & hki1malbg69i1)
+	box_bounds(s, X_LEFT, X_RIGHT, LOUNGE_CEIL_Y, CLUB_CEIL_Y, Z_LOUNGE_END - 0.14, Z_LOUNGE_END + 0.02, flat_material(Color(0.06, 0.06, 0.08)), true, "CeilingTransitionBeam")
+	var transom_glow := flat_material(Color(0.18, 0.32, 0.92), 1.4, true)
+	deco(s, Vector3(0.0, 3.62, Z_LOUNGE_END - 0.155), Vector3(9.8, 0.88, 0.02), transom_glow, "TransomBlueGlow")
+	var mullion := flat_material(Color(0.05, 0.05, 0.07))
+	for i in range(19):
+		var mx := lerpf(-4.8, 4.8, float(i) / 18.0)
+		deco(s, Vector3(mx, 3.62, Z_LOUNGE_END - 0.17), Vector3(0.04, 0.92, 0.03), mullion)
+	deco(s, Vector3(0.0, 3.62, Z_LOUNGE_END - 0.17), Vector3(9.8, 0.04, 0.03), mullion)
+
+	# High dark club ceiling over Dance Floor & Stage (Z: -4.40 .. -16.25)
+	box_bounds(s, X_LEFT, X_RIGHT, CLUB_CEIL_Y, CLUB_CEIL_Y + 0.20, Z_BACK, Z_LOUNGE_END, ceil_dark, true, "ClubHighCeiling")
+
+# ---------- Zone 1: Vestibule, ATM, Tickets, WC Basement Stairs & Angled Coat Check ----------
+
+func build_vestibule_wc_and_coat_check() -> void:
+	var g := group_node("EntranceLobby")
+	var wall_mat := flat_material(Color(0.16, 0.13, 0.18))
+	var trim_dark := flat_material(Color(0.08, 0.07, 0.09))
+	var wood_counter := flat_material(Color(0.32, 0.19, 0.12))
+	wood_counter.roughness = 0.48
+
+	# --- Entrance Vestibule (X: -3.55 .. +1.25, Z: +8.15 .. +10.25) ---
+	# Left & right side partitions of vestibule
+	box_bounds(g, -3.65, -3.55, 0.0, LOUNGE_CEIL_Y, 8.15, Z_FRONT, wall_mat, true, "VestibuleWallWest")
+	box_bounds(g, 1.15, 1.25, 0.0, LOUNGE_CEIL_Y, 8.15, Z_FRONT, wall_mat, true, "VestibuleWallEast")
+	# Inner vestibule partition at Z = +8.15 with wide double doorway opening (X: -1.65 .. +0.35)
+	box_bounds(g, -3.65, -1.65, 0.0, LOUNGE_CEIL_Y, 8.05, 8.18, wall_mat, true, "VestibulePartitionLeft")
+	box_bounds(g, 0.35, 1.25, 0.0, LOUNGE_CEIL_Y, 8.05, 8.18, wall_mat, true, "VestibulePartitionRight")
+	box_bounds(g, -1.65, 0.35, 2.25, LOUNGE_CEIL_Y, 8.05, 8.18, wall_mat, true, "VestibuleDoorLintel")
+	# Propped-open double inner doors (visual, swung open into lobby at +-85 deg so path is clear)
+	var door_wood := flat_material(Color(0.20, 0.17, 0.15))
+	var glass_pane := flat_material(Color(0.12, 0.15, 0.22))
+	glass_pane.roughness = 0.18
+	for side in [-1, 1]:
+		var dx := -1.60 if side < 0 else 0.30
+		deco(g, Vector3(dx, 1.12, 7.62), Vector3(0.07, 2.20, 0.94), door_wood, "InnerDoorLeaf_%d" % side)
+		deco(g, Vector3(dx, 1.48, 7.62), Vector3(0.085, 1.05, 0.62), glass_pane)
+
+	# ATM on the right wall of the vestibule (matches sketch + Johnny Vegas 02:16!)
+	box_bounds(g, 0.68, 1.15, 0.0, 1.62, 8.95, 9.55, flat_material(Color(0.18, 0.19, 0.24)), true, "ATMBody")
+	deco(g, Vector3(0.67, 1.26, 9.25), Vector3(0.02, 0.34, 0.40), flat_material(CYAN, 1.4, true), "ATMScreen")
+	deco(g, Vector3(0.67, 0.96, 9.25), Vector3(0.04, 0.12, 0.34), flat_material(Color(0.32, 0.34, 0.38)), "ATMKeypad")
+	var atm_lbl := label3d(g, "ATM", Vector3(0.65, 1.54, 9.25), 0.0014, CYAN)
+	atm_lbl.rotation.y = -PI / 2.0
+
+	# Ticket / Cover Desk on the left side of vestibule
+	box_bounds(g, -3.55, -2.85, 0.0, 1.04, 8.22, 8.95, wood_counter, true, "TicketDesk")
+	deco(g, Vector3(-3.20, 1.06, 8.58), Vector3(0.74, 0.04, 0.78), trim_dark)
+	label3d(g, "TICKETS", Vector3(-3.20, 0.78, 8.97), 0.0012, WARM)
+
+	# Framed gig posters along vestibule walls (matches Johnny Vegas 02:13-02:15)
+	var poster_cols := [Color(0.72, 0.45, 0.24), Color(0.38, 0.42, 0.68), Color(0.65, 0.22, 0.34), Color(0.30, 0.56, 0.50)]
+	for i in range(4):
+		var px := -3.35 + i * 0.42
+		deco(g, Vector3(px, 1.62, 8.20), Vector3(0.34, 0.50, 0.03), trim_dark)
+		deco(g, Vector3(px, 1.62, 8.22), Vector3(0.28, 0.44, 0.015), flat_material(poster_cols[i % 4]))
+	for i in range(3):
+		var pz := 8.55 + i * 0.52
+		deco(g, Vector3(-3.53, 1.66, pz), Vector3(0.03, 0.54, 0.40), trim_dark)
+		deco(g, Vector3(-3.51, 1.66, pz), Vector3(0.015, 0.48, 0.34), flat_material(poster_cols[(i + 1) % 4]))
+
+	# --- WC Basement Stairway Going WEST Under the Neighboring Building (BareFax / 25 York) ---
+	# Opens through West wall at Z: +5.10..+6.55 and descends westward from X=-5.80 to X=-8.65 (Y: 0.00 -> -1.44)!
+	var wc_wall := flat_material(Color(0.13, 0.14, 0.19))
+	var wc_blue := flat_material(Color(0.10, 0.22, 0.52))
+	var wc_floor := flat_material(Color(0.18, 0.17, 0.20))
+	# Stairwell side walls & tunnel ceiling (X: -8.65..-5.80, Z: +5.10..+6.55)
+	box_bounds(g, -8.70, X_LEFT, -1.70, 2.55, 4.98, 5.10, wc_wall, true, "WCWestTunnelNorthWall")
+	box_bounds(g, -8.70, X_LEFT, -1.70, 2.55, 6.55, 6.67, wc_wall, true, "WCWestTunnelSouthWall")
+	box_bounds(g, -8.70, X_LEFT, 2.35, 2.55, 4.98, 6.67, wc_wall, true, "WCWestTunnelCeiling")
+	# Vertical header wall sealing the drop from tunnel ceiling (Y=2.55) to basement hall ceiling (Y=0.85)
+	box_bounds(g, -8.72, -8.58, 0.85, 2.55, 4.98, 6.67, wc_wall, true, "WCWestTunnelDropHeader")
+	# 8 illuminated steps descending WEST (-X) under neighboring building
+	add_stairs_x(g, 5.12, 6.53, X_LEFT, -8.65, 0.0, -1.44, 8, "WCWestBasementStairs", CYAN)
+	# Handrails along north & south walls of descending stairwell
+	for rz: float in [5.16, 6.49]:
+		var wc_rail := deco(g, Vector3(-7.22, 0.22, rz), Vector3(3.05, 0.05, 0.05), flat_material(Color(0.55, 0.72, 0.80)))
+		wc_rail.rotation.z = deg_to_rad(26.8)
+	# Basement Washroom Hallway under neighboring building (X: -10.35..-8.65, Z: +4.45..+7.25, Y: -1.44)
+	box_bounds(g, -10.45, -8.60, -1.80, -1.44, 4.40, 7.30, wc_floor, true, "WCBasementHallFloor")
+	box_bounds(g, -10.45, -8.60, 0.85, 1.05, 4.40, 7.30, wc_wall, true, "WCBasementHallCeiling")
+	box_bounds(g, -10.50, -10.35, -1.50, 0.95, 4.40, 7.30, wc_blue, true, "WCBasementWestWall")
+	box_bounds(g, -10.45, -8.60, -1.50, 0.95, 4.32, 4.45, wc_blue, true, "WCBasementNorthWall")
+	box_bounds(g, -10.45, -8.60, -1.50, 0.95, 7.25, 7.38, wc_blue, true, "WCBasementSouthWall")
+	box_bounds(g, -8.70, -8.58, -1.50, 0.95, 4.40, 5.10, wc_wall, true, "WCBasementEastReturnN")
+	box_bounds(g, -8.70, -8.58, -1.50, 0.95, 6.55, 7.30, wc_wall, true, "WCBasementEastReturnS")
+	# Closed M (Men's) and F (Women's) washroom doors at bottom of stairs under neighboring building (matches sketch + video 6D0f6tAPLW8!)
+	deco(g, Vector3(-10.31, -0.48, 5.20), Vector3(0.06, 1.92, 0.84), flat_material(Color(0.07, 0.07, 0.09)), "WCDoorM")
+	var m_lbl := label3d(g, "M", Vector3(-10.26, -0.10, 5.20), 0.0042, GREEN_NEON)
+	m_lbl.rotation.y = PI / 2.0
+	deco(g, Vector3(-10.31, -0.48, 6.48), Vector3(0.06, 1.92, 0.84), flat_material(Color(0.07, 0.07, 0.09)), "WCDoorF")
+	var f_lbl := label3d(g, "F", Vector3(-10.26, -0.10, 6.48), 0.0042, PINK)
+	f_lbl.rotation.y = PI / 2.0
+	# Overhead WC doorway frame & glowing sign facing east into the club hallway
+	deco(g, Vector3(X_LEFT + 0.04, 1.18, 5.08), Vector3(0.08, 2.36, 0.08), trim_dark)
+	deco(g, Vector3(X_LEFT + 0.04, 1.18, 6.57), Vector3(0.08, 2.36, 0.08), trim_dark)
+	deco(g, Vector3(X_LEFT + 0.04, 2.38, 5.825), Vector3(0.08, 0.08, 1.56), trim_dark)
+	var wc_sign := label3d(g, "WASHROOMS  ↓", Vector3(X_LEFT + 0.07, 2.60, 5.825), 0.0020, CYAN)
+	wc_sign.rotation.y = PI / 2.0
+
+	# --- Angled Coat Check in Front-Left Corner (X: -5.80..-2.55, Z: +6.75..+8.05) ---
+	# Back enclosure behind Coat Check & alcove window bay
+	box_bounds(g, X_LEFT, -3.55, 0.0, LOUNGE_CEIL_Y, 8.05, 8.18, wall_mat, true, "CoatCheckSouthWall")
+	box_bounds(g, X_LEFT, -3.20, 0.0, 1.06, 6.75, 8.05, wood_counter, true, "CoatCheckMainCounter")
+	box_bounds(g, -3.20, -2.55, 0.0, 1.06, 7.40, 8.05, wood_counter, true, "CoatCheckRightReturn")
+	var chamfer := add_box(g, Vector3(-2.88, 0.53, 7.08), Vector3(0.92, 1.06, 0.26), wood_counter, true, "CoatCheckChamferCounter")
+	chamfer.rotation.y = deg_to_rad(-45.0)
+	var chamfer_top := deco(g, Vector3(-2.88, 1.08, 7.08), Vector3(0.96, 0.05, 0.34), trim_dark, "CoatCheckChamferTop")
+	chamfer_top.rotation.y = deg_to_rad(-45.0)
+	deco(g, Vector3(-4.50, 1.08, 7.40), Vector3(2.62, 0.05, 1.34), trim_dark)
+	box_bounds(g, X_LEFT, -3.05, 2.32, LOUNGE_CEIL_Y, 6.75, 8.05, wall_mat, true, "CoatCheckHeader")
+	var coat_cols := [Color(0.16, 0.15, 0.22), Color(0.38, 0.16, 0.20), Color(0.18, 0.26, 0.34), Color(0.26, 0.22, 0.16)]
+	deco(g, Vector3(-4.45, 2.08, 7.68), Vector3(2.40, 0.03, 0.03), flat_material(Color(0.65, 0.65, 0.68)))
+	for i in range(14):
+		var cx := -5.50 + i * 0.16
+		deco(g, Vector3(cx, 1.60, 7.68), Vector3(0.11, 0.88 - 0.06 * float(i % 3), 0.36), flat_material(coat_cols[i % 4]))
+	var coat_lbl := label3d(g, "COAT CHECK", Vector3(-2.78, 2.40, 6.96), 0.0018, AMBER)
+	coat_lbl.rotation.y = deg_to_rad(135.0)
+
+	# --- Front-Right Interior Wall Lining (hides exterior service-door back face behind Holodeck) ---
+	box_bounds(g, 1.25, X_RIGHT, 0.0, LOUNGE_CEIL_Y, Z_FRONT - 0.10, Z_FRONT, wall_mat, true, "FrontEastInteriorWall")
+	for i in range(4):
+		var px := 1.95 + i * 0.88
+		deco(g, Vector3(px, 1.65, Z_FRONT - 0.12), Vector3(0.56, 0.78, 0.03), trim_dark)
+		deco(g, Vector3(px, 1.65, Z_FRONT - 0.14), Vector3(0.48, 0.70, 0.015), flat_material(poster_cols[(i + 2) % 4]))
+
+# ---------- Zone 2: Raised Bar Deck (Left), Curved Bar, Mill St Chalkboard, Soffit & Drink Rail ----------
+
+func build_raised_bar_zone() -> void:
+	var b := group_node("RaisedBarZone")
+	var deck_mat := flat_material(Color(0.17, 0.12, 0.14))
+	var bar_front_mat := tex_material("bar_front", 1.0)
+	var dark_wood := flat_material(Color(0.09, 0.055, 0.045))
+	dark_wood.roughness = 0.30
+
+	# Raised Bar Platform (calibrated from default.jpg, 483871466, 484505325, 484627332):
+	# 1) Main bar strip along West wall (X: -5.80..-2.05, Z: -3.45..+4.70)
+	box_bounds(b, X_LEFT, -2.05, 0.0, DECK_Y, -3.45, 4.70, deck_mat, true, "BarRaisedDeckMain")
+	# 2) Outward creeping center bulge (angles out +1.37 m from X=-2.05 to X=-0.68, then returns 45 deg at north end!)
+	var bulge_poly := [
+		Vector2(-2.05, 3.10),
+		Vector2(-0.68, 1.55),
+		Vector2(-0.68, -1.85),
+		Vector2(-2.05, -3.40),
+	]
+	add_prism(b, bulge_poly, 0.0, DECK_Y, deck_mat, true, "BarRaisedDeckBulge")
+
+	# Entrance-End Bar Stairs (Z: +5.65 -> +4.70, X: -3.40..-2.08, 3 crisp illuminated steps)
+	add_stairs_z(b, -3.40, -2.08, 5.65, 4.70, 0.0, DECK_Y, 3, "BarEntranceStairs", STAIR_WARM)
+	# Sleek black angled metal handrails flanking entrance stairs (matches 484627332 & default.jpg)
+	var rail_metal := flat_material(Color(0.14, 0.14, 0.17))
+	rail_metal.metallic = 0.5
+	for rx: float in [-3.40, -2.08]:
+		deco(b, Vector3(rx, 0.51, 5.62), Vector3(0.05, 1.02, 0.05), rail_metal)
+		var sloped_rail := deco(b, Vector3(rx, 1.26, 5.15), Vector3(0.05, 0.05, 1.12), rail_metal)
+		sloped_rail.rotation.x = deg_to_rad(28.5)
+
+	# Dance-Floor-End Bar Stairs (Z: -4.40 -> -3.45, X: -3.45..-2.08, descending to dance floor)
+	add_stairs_z(b, -3.45, -2.08, -4.40, -3.45, 0.0, DECK_Y, 3, "BarDanceFloorStairs", STAIR_WARM)
+
+	# South Bar End Wall behind the entrance stairs (X: -5.80..-3.42, Z: +4.70) with Mill St. Brewery Chalkboard!
+	box_bounds(b, X_LEFT, -3.42, 0.0, LOUNGE_CEIL_Y, 4.62, 4.78, flat_material(Color(0.09, 0.08, 0.11)), true, "BarSouthWall")
+	deco(b, Vector3(-4.58, 2.08, 4.80), Vector3(1.85, 0.92, 0.05), flat_material(Color(0.12, 0.09, 0.10)), "MillStFrame")
+	deco(b, Vector3(-4.58, 2.08, 4.83), Vector3(1.72, 0.80, 0.02), flat_material(Color(0.06, 0.06, 0.09)), "MillStBoard")
+	label3d(b, "Mill St.", Vector3(-4.58, 2.28, 4.86), 0.0026, Color(0.95, 0.42, 0.72))
+	label3d(g_or_b(b), "BREWERY  •  ON TAP", Vector3(-4.58, 1.92, 4.86), 0.0012, Color(0.88, 0.86, 0.92))
+
+	# Main Bar Counter (X: -4.25..-3.55, Z: +3.55..-2.55) with curved south return + north service nook
+	box_bounds(b, -4.22, -3.55, DECK_Y, DECK_Y + 1.05, -2.55, 3.55, bar_front_mat, true, "BarMainBody")
+	deco(b, Vector3(-3.88, DECK_Y + 1.07, 0.50), Vector3(0.76, 0.045, 6.18), dark_wood, "BarMainCounterTop")
+	deco(b, Vector3(-3.52, DECK_Y + 0.84, 0.50), Vector3(0.02, 0.03, 6.05), flat_material(UV_MAGENTA, 1.15), "BarUnderlipGlow")
+	# Curved/rounded south bar return (Z: +3.55..+4.15)
+	add_cyl(b, Vector3(-4.20, DECK_Y + 0.525, 3.55), 0.65, 1.05, bar_front_mat, true, "BarSouthCurveBody")
+	add_cyl(b, Vector3(-4.20, DECK_Y + 1.07, 3.55), 0.70, 0.045, dark_wood, false, "BarSouthCurveTop")
+	# North bar end: curved chrome tubular service rail + POS register + white-painted brick nook (matches bar-from-floor photo!)
+	var chrome_mat := flat_material(Color(0.68, 0.72, 0.78))
+	chrome_mat.metallic = 0.80
+	chrome_mat.roughness = 0.22
+	deco(b, Vector3(-3.88, DECK_Y + 1.24, -2.56), Vector3(0.045, 0.34, 0.045), chrome_mat)
+	deco(b, Vector3(-3.56, DECK_Y + 1.24, -2.56), Vector3(0.045, 0.34, 0.045), chrome_mat)
+	deco(b, Vector3(-3.72, DECK_Y + 1.40, -2.56), Vector3(0.36, 0.045, 0.045), chrome_mat, "BarNorthChromeArchRail")
+	# White-painted brick back-of-bar nook at north end behind bartender well (visible right behind the chrome rail in photo!)
+	var white_brick := tex_material("red_brick", 1.2).duplicate()
+	white_brick.albedo_color = Color(0.86, 0.85, 0.88)
+	deco(b, Vector3(X_LEFT + 0.04, DECK_Y + 1.15, -2.92), Vector3(0.06, 2.30, 1.05), white_brick, "BarNorthWhiteBrickNook")
+	box_bounds(b, X_LEFT, -4.35, DECK_Y, DECK_Y + 0.96, -3.15, -2.65, flat_material(Color(0.14, 0.13, 0.16)), true, "BarNorthBackStation")
+	# POS terminal at north end of bar
+	deco(b, Vector3(-4.45, DECK_Y + 1.12, -2.85), Vector3(0.26, 0.22, 0.20), flat_material(Color(0.12, 0.12, 0.15)))
+	deco(b, Vector3(-4.31, DECK_Y + 1.14, -2.85), Vector3(0.02, 0.16, 0.16), flat_material(WARM, 1.4, true), "BarNorthPOSScreen")
+
+	# Tapered chrome-pedestal bar stools along front of bar (matches bar-from-floor photo!)
+	var stool_seat := flat_material(Color(0.14, 0.12, 0.16))
+	var stool_leg := chrome_mat
+	for sz: float in [3.15, 2.35, 1.55, 0.75, -0.05, -0.85, -1.65, -2.28]:
+		var ped := CylinderMesh.new()
+		ped.top_radius = 0.095
+		ped.bottom_radius = 0.042
+		ped.height = 0.70
+		var pmi := MeshInstance3D.new()
+		pmi.mesh = ped
+		pmi.material_override = stool_leg
+		pmi.position = Vector3(-3.18, DECK_Y + 0.35, sz)
+		b.add_child(pmi)
+		add_cyl(b, Vector3(-3.18, DECK_Y + 0.22, sz), 0.17, 0.02, stool_leg)
+		add_cyl(b, Vector3(-3.18, DECK_Y + 0.73, sz), 0.18, 0.06, stool_seat)
+
+	# Multiple distinct tall draft tap towers & bar POS monitor along counter (matches bar-from-floor photo!)
+	for tx_info in [[1.55, Color(0.28, 0.56, 0.88)], [0.65, Color(0.16, 0.62, 0.28)], [-0.25, Color(0.84, 0.68, 0.28)], [-1.15, Color(0.75, 0.78, 0.84)], [-1.90, Color(0.32, 0.52, 0.90)]]:
+		var tz_tap: float = tx_info[0]
+		var tcol: Color = tx_info[1]
+		add_cyl(b, Vector3(-3.84, DECK_Y + 1.28, tz_tap), 0.055, 0.40, chrome_mat)
+		add_cyl(b, Vector3(-3.80, DECK_Y + 1.52, tz_tap), 0.028, 0.18, flat_material(tcol, 0.6))
+	# Mid-bar glowing POS display
+	deco(b, Vector3(-3.88, DECK_Y + 1.22, 0.15), Vector3(0.16, 0.22, 0.28), flat_material(Color(0.08, 0.08, 0.10)))
+	deco(b, Vector3(-3.97, DECK_Y + 1.24, 0.15), Vector3(0.015, 0.16, 0.22), flat_material(Color(0.55, 0.45, 1.0), 1.4, true))
+
+	# Backbar: backlit liquor shelves + UV purple horizontal tube + beer chalkboards + green neon sign + bar TV!
+	var back_x := X_LEFT + 0.24
+	deco(b, Vector3(back_x, DECK_Y + 1.32, 0.65), Vector3(0.03, 0.98, 5.65), flat_material(COOL_WHITE, 1.25), "BackbarCoolGlow")
+	# Vivid purple horizontal fluorescent bar tube behind bottles (matches bar-from-floor photo!)
+	deco(b, Vector3(back_x + 0.06, DECK_Y + 1.42, 0.65), Vector3(0.03, 0.045, 5.45), flat_material(UV_MAGENTA, 3.0, true), "BackbarPurpleTube")
+	var shelf_wood := flat_material(Color(0.12, 0.08, 0.06))
+	var bcols := [Color(0.14, 0.32, 0.16), Color(0.38, 0.20, 0.08), Color(0.16, 0.24, 0.36), Color(0.36, 0.10, 0.14)]
+	for sy in [DECK_Y + 0.96, DECK_Y + 1.34]:
+		deco(b, Vector3(back_x + 0.11, sy, 0.65), Vector3(0.24, 0.03, 5.65), shelf_wood)
+		var bz := 3.25
+		var bi := 0
+		while bz > -2.05:
+			var bh := 0.22 + 0.04 * float(bi % 3)
+			add_cyl(b, Vector3(back_x + 0.13, sy + bh * 0.5 + 0.015, bz), 0.034, bh, flat_material(bcols[bi % 4]))
+			bz -= 0.19
+			bi += 1
+	# Chalkboard beer menu boards above bottles + glowing green neon beer sign + upper-left bar TV!
+	deco(b, Vector3(back_x + 0.03, DECK_Y + 1.88, -0.35), Vector3(0.03, 0.46, 2.35), flat_material(Color(0.06, 0.07, 0.08)), "BarBeerChalkboard")
+	var menu_lbl := label3d(b, "$5 PBR  •  BUD  •  BLUE  •  COORS", Vector3(back_x + 0.06, DECK_Y + 1.90, -0.35), 0.0011, Color(0.55, 0.95, 0.68))
+	menu_lbl.rotation.y = PI / 2.0
+	# Small glowing green neon beer sign at north end of backbar
+	deco(b, Vector3(back_x + 0.06, DECK_Y + 1.76, -1.78), Vector3(0.03, 0.16, 0.34), flat_material(GREEN_NEON, 3.2, true), "BarGreenNeonSign")
+	# Small mounted TV screen on upper south-mid backbar
+	deco(b, Vector3(back_x + 0.08, DECK_Y + 1.94, 1.55), Vector3(0.08, 0.34, 0.56), flat_material(Color(0.05, 0.05, 0.06)))
+	deco(b, Vector3(back_x + 0.13, DECK_Y + 1.94, 1.55), Vector3(0.015, 0.28, 0.48), flat_material(Color(0.86, 0.88, 0.78), 1.3, true), "BarTVScreen")
+	# Glass-block daylight accent band at south end of backbar (tvy022ybg69i1)
+	deco(b, Vector3(back_x + 0.02, DECK_Y + 1.48, 3.92), Vector3(0.05, 1.25, 0.72), flat_material(Color(0.68, 0.80, 0.92), 0.9), "BackbarGlassBlocks")
+	for gi in range(5):
+		deco(b, Vector3(back_x + 0.05, DECK_Y + 0.98 + gi * 0.24, 3.92), Vector3(0.02, 0.025, 0.74), dark_wood)
+
+	# Bar Overhead Smoked Wood & Glass-Panelled Soffit + Colored Blue/Green Downlights (matches 483871466 & bar-from-floor photo!)
+	var soffit_wood := flat_material(Color(0.16, 0.11, 0.10))
+	soffit_wood.roughness = 0.42
+	var soffit_strip := flat_material(Color(0.32, 0.26, 0.30))
+	soffit_strip.metallic = 0.45
+	var sy_mid := 2.82
+	var sy_h := 0.52 # drops from 3.08 down to 2.56
+	# Main room-facing soffit fascia (X = -3.15, Z: +4.65 .. -2.15)
+	deco(b, Vector3(-3.15, sy_mid, 1.25), Vector3(0.10, sy_h, 6.80), soffit_wood, "BarSoffitFasciaMain")
+	# Vertical slatted wood/mirror trim + upper translucent blue/grey glass band (matches bar-from-floor photo!)
+	for si in range(22):
+		var sz := 4.45 - si * 0.31
+		deco(b, Vector3(-3.09, sy_mid, sz), Vector3(0.02, sy_h - 0.06, 0.025), soffit_strip)
+		if si % 2 == 0:
+			deco(b, Vector3(-3.095, sy_mid - 0.04, sz - 0.14), Vector3(0.015, 0.22, 0.22), flat_material(Color(0.24, 0.28, 0.42), 0.28))
+	# 45-deg chamfered north soffit corner connecting (-3.15, -2.15) to (-4.45, -3.45)
+	var soffit_chamfer := deco(b, Vector3(-3.80, sy_mid, -2.80), Vector3(0.10, sy_h, 1.86), soffit_wood, "BarSoffitChamfer45")
+	soffit_chamfer.rotation.y = deg_to_rad(45.0)
+	deco(b, Vector3(-5.12, sy_mid, -3.45), Vector3(1.35, sy_h, 0.10), soffit_wood, "BarSoffitNorthReturn")
+	deco(b, Vector3(-4.48, 2.94, 1.25), Vector3(2.60, 0.26, 6.80), dark_wood)
+
+	# Colored recessed downlights under the bar soffit (BLUE, GREEN, BLUE, directly visible in bar-from-floor photo!)
+	var soffit_dl_cols := [Color(0.22, 0.45, 1.0), Color(0.45, 1.0, 0.35), Color(0.22, 0.45, 1.0), Color(1.0, 0.85, 0.60)]
+	for di in range(4):
+		var dz := 2.60 - di * 1.65
+		add_cyl(b, Vector3(-3.65, 2.55, dz), 0.085, 0.02, flat_material(soffit_dl_cols[di], 3.4, true))
+	# Warm downlight over the north white-brick service nook
+	add_cyl(b, Vector3(-4.85, 2.55, -2.95), 0.08, 0.02, flat_material(WARM, 3.2, true))
+
+	# Swagged warm-white & purple-blue mini string lights along bar soffit
+	var bulb_warm := flat_material(Color(1.0, 0.88, 0.62), 3.2, true)
+	var bulb_purp := flat_material(Color(0.75, 0.55, 1.0), 3.0, true)
+	var segs := [
+		[Vector3(-3.09, 2.55, 4.55), Vector3(-3.09, 2.55, -2.15), 28, 4.0],
+		[Vector3(-3.11, 2.55, -2.18), Vector3(-4.42, 2.55, -3.42), 8, 1.0],
+		[Vector3(-4.45, 2.55, -3.48), Vector3(-5.72, 2.55, -3.48), 6, 1.0],
+	]
+	for seg in segs:
+		var p0: Vector3 = seg[0]
+		var p1: Vector3 = seg[1]
+		var n: int = seg[2]
+		var sw: float = seg[3]
+		for i in range(n):
+			var t := float(i) / float(maxi(1, n - 1))
+			var pos := p0.lerp(p1, t)
+			pos.y -= 0.08 * absf(sin(t * PI * sw))
+			var sm := SphereMesh.new()
+			sm.radius = 0.024
+			sm.height = 0.048
+			var mi := MeshInstance3D.new()
+			mi.mesh = sm
+			mi.material_override = bulb_purp if (i % 3 == 0) else bulb_warm
+			mi.position = pos
+			b.add_child(mi)
+
+	# Faceted Spindle Drink Rail following the creeping-out bar deck contour (483871466 / 484505325 / 484627332!)
+	add_spindle_drink_rail(b, Vector2(-2.08, 4.68), Vector2(-2.08, 3.10), DECK_Y, 0.54, 0.98, true, "BarDrinkRailSouth")
+	add_spindle_drink_rail(b, Vector2(-2.08, 3.10), Vector2(-0.71, 1.55), DECK_Y, 0.54, 0.98, true, "BarDrinkRailBendOut")
+	add_spindle_drink_rail(b, Vector2(-0.71, 1.55), Vector2(-0.71, -1.85), DECK_Y, 0.54, 0.98, true, "BarDrinkRailBulge")
+	add_spindle_drink_rail(b, Vector2(-0.71, -1.85), Vector2(-2.08, -3.42), DECK_Y, 0.54, 0.98, true, "BarDrinkRailBendIn")
+	# North-end bar return rail beside dance-floor stairs (X: -5.80..-3.48, Z: -3.45)
+	add_spindle_drink_rail(b, Vector2(X_LEFT + 0.05, -3.45), Vector2(-3.48, -3.45), DECK_Y, 0.54, 0.98, true, "BarNorthDrinkRail")
+
+	# Iconic small square wood-rimmed high-top table tucked into the outside elbow of the bar rail bend (matches 483871466 / 484505325 / 484627332!)
+	var wood_rim := flat_material(Color(0.58, 0.36, 0.18))
+	var tbl_top := flat_material(Color(0.08, 0.07, 0.08))
+	var elbow_tbl := Node3D.new()
+	elbow_tbl.name = "ElbowTable"
+	elbow_tbl.position = Vector3(-1.36, 0.0, 3.16)
+	b.add_child(elbow_tbl)
+	add_cyl(elbow_tbl, Vector3(0.0, 0.48, 0.0), 0.04, 0.96, flat_material(Color(0.12, 0.12, 0.14)), true, "Pedestal")
+	add_box(elbow_tbl, Vector3(0.0, 0.98, 0.0), Vector3(0.62, 0.045, 0.62), wood_rim, true, "Rim")
+	deco(elbow_tbl, Vector3(0.0, 0.99, 0.0), Vector3(0.54, 0.035, 0.54), tbl_top, "Top")
+	register_movable_table(elbow_tbl, "Bar Elbow Table")
+
+	# Accurate foreground stadium/pill-shaped drink tables along the north-east dance-floor edge of the bar bulge
+	# (Directly matches the user's photo looking from the right of the raised bar out over the dance floor!)
+	var stadium_top := flat_material(Color(0.06, 0.06, 0.07))
+	stadium_top.roughness = 0.28
+	var stadium_leg := flat_material(Color(0.08, 0.08, 0.10))
+	add_stadium_drink_table(b, Vector3(-1.02, 0.0, -3.02), 1.48, 0.44, 0.96, -48.0, stadium_top, stadium_leg, true, "BarDanceEdgeStadiumTableA", "Dance-Edge Stadium Table")
+	add_stadium_drink_table(b, Vector3(-2.55, 0.0, -5.65), 1.15, 0.48, 0.92, 12.0, flat_material(Color(0.14, 0.13, 0.15)), stadium_leg, false, "BarDanceEdgeStadiumTableB", "North Bar Stadium Table")
+
+	# Two small pub tables + bar stools up inside the widened raised bar bulge ("tables / seats" in sketch, clear of X=-3.0..-2.2 walkway!)
+	var bulge_zs := [0.55, -0.95]
+	for bti in range(bulge_zs.size()):
+		var btz: float = bulge_zs[bti]
+		var btbl := Node3D.new()
+		btbl.name = "BarBulgeTable_%d" % bti
+		btbl.position = Vector3(-1.45, DECK_Y, btz)
+		b.add_child(btbl)
+		add_cyl(btbl, Vector3(0.0, 0.46, 0.0), 0.04, 0.92, stool_leg, true)
+		add_box(btbl, Vector3(0.0, 0.94, 0.0), Vector3(0.56, 0.04, 0.56), wood_rim, true)
+		deco(btbl, Vector3(0.0, 0.95, 0.0), Vector3(0.48, 0.03, 0.48), tbl_top)
+		register_movable_table(btbl, "Bar Bulge Table %d" % (bti + 1))
+		for ox: float in [-0.42, 0.42]:
+			add_cyl(b, Vector3(-1.45 + ox, DECK_Y + 0.34, btz), 0.03, 0.68, stool_leg)
+			add_cyl(b, Vector3(-1.45 + ox, DECK_Y + 0.70, btz), 0.16, 0.055, stool_seat)
+
+func g_or_b(node: Node) -> Node:
+	return node
+
+# ---------- Zone 3 & 4: Holodeck ("Holo") + 3 Tiered Step-Up Booth Bays (Right Side) ----------
+
+func build_holodeck_and_right_booths() -> void:
+	var h := group_node("HolodeckAndBooths")
+	var deck_mat := flat_material(Color(0.19, 0.13, 0.17))
+	var vinyl_mat := tex_material("booth_vinyl", 0.9)
+	var vinyl_bolster := flat_material(Color(0.28, 0.30, 0.40))
+	vinyl_bolster.roughness = 0.65
+	var tbl_dark := flat_material(Color(0.07, 0.06, 0.08))
+	tbl_dark.roughness = 0.25
+	var tbl_wood := flat_material(Color(0.42, 0.25, 0.14))
+	var leg_mat := flat_material(Color(0.20, 0.20, 0.24))
+	var div_wood := flat_material(Color(0.10, 0.08, 0.11))
+
+	# --- HOLODECK ("Holo" in sketch: X: +1.35..+5.80, Z: +1.50..+7.55, Y = +0.54) ---
+	box_bounds(h, 1.35, X_RIGHT, 0.0, DECK_Y, 1.50, 7.55, deck_mat, true, "HolodeckPlatform")
+
+	# South Entrance Stairs into Holodeck from Lobby (Z: +8.50 -> +7.55, X: +2.05..+4.15)
+	add_stairs_z(h, 2.05, 4.15, 8.50, 7.55, 0.0, DECK_Y, 3, "HolodeckSouthStairs", STAIR_WARM)
+	# Front glass/railing divider flanking the Holodeck stairs (matches sketch below "Holo"!)
+	add_spindle_drink_rail(h, Vector2(1.40, 7.52), Vector2(2.02, 7.52), DECK_Y, 0.45, 0.96, true, "HolodeckSouthRailL")
+	add_spindle_drink_rail(h, Vector2(4.20, 7.52), Vector2(X_RIGHT - 0.05, 7.52), DECK_Y, 0.45, 0.96, true, "HolodeckSouthRailR")
+	# Glass divider panel on the south-right rail (matches "glass divider" scribbled on sketch!)
+	var glass_div := flat_material(Color(0.35, 0.52, 0.62))
+	glass_div.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	glass_div.albedo_color = Color(0.45, 0.68, 0.80, 0.28)
+	glass_div.roughness = 0.12
+	deco(h, Vector3(4.95, DECK_Y + 0.72, 7.52), Vector3(1.45, 0.44, 0.025), glass_div, "HolodeckGlassDivider")
+
+	# West Drink Rail overlooking the lobby & Bar (gap at Z: +2.85..+3.95 for Holodeck west stairs opposite the narrower south bar!)
+	add_spindle_drink_rail(h, Vector2(1.40, 7.50), Vector2(1.40, 3.98), DECK_Y, 0.54, 0.98, true, "HolodeckWestRailS")
+	add_spindle_drink_rail(h, Vector2(1.40, 2.82), Vector2(1.40, 1.52), DECK_Y, 0.54, 0.98, true, "HolodeckWestRailN")
+
+	# Continuous Striped Blue-Grey Banquette along the East Wall inside Holodeck (matches squiggly wall line + 1000011931!)
+	add_banquette_run(h, X_RIGHT, 1.75, 7.30, DECK_Y, vinyl_mat, vinyl_bolster, "HolodeckEastBanquette")
+
+	# Two long rounded-corner tables along the Holodeck banquette
+	for tz: float in [6.25, 4.35]:
+		add_rounded_table(h, Vector3(4.32, DECK_Y, tz), 0.92, 1.50, tbl_wood, leg_mat, "HolodeckTable_%d" % int(tz))
+		# Chairs on west side of tables (clear of the X=+1.55..+2.85 walkway!)
+		for cz: float in [tz - 0.42, tz + 0.42]:
+			add_chair(h, Vector3(3.52, DECK_Y, cz), PI * 0.5, div_wood)
+
+	# Signature Curved/Kidney-Rounded Black Table & Corner Banquette at N side of Holodeck
+	# (Directly matches default.jpg foreground + angled seating cluster at top of "Holo" in sketch,
+	# while keeping the X=+1.55..+2.80 raised walkway completely open into the 3 booth bays!)
+	box_bounds(h, 3.05, 4.25, DECK_Y, DECK_Y + 0.44, 2.75, 3.25, vinyl_mat, true, "HolodeckNookBenchSeat")
+	box_bounds(h, 3.05, 4.25, DECK_Y + 0.44, DECK_Y + 0.96, 3.12, 3.30, vinyl_mat, true, "HolodeckNookBenchBack")
+	var nook_roll := add_cyl(h, Vector3(3.65, DECK_Y + 0.98, 3.20), 0.08, 1.20, vinyl_bolster)
+	nook_roll.rotation.z = PI / 2.0
+	# Curved black table (box + rounded cylinder lobe) with subtle PBR-style can props (movable as one unit!)
+	var curved_tbl := Node3D.new()
+	curved_tbl.name = "HolodeckCurvedTable"
+	curved_tbl.position = Vector3(3.65, DECK_Y, 2.18)
+	h.add_child(curved_tbl)
+	add_cyl(curved_tbl, Vector3(0.0, 0.37, 0.0), 0.05, 0.74, leg_mat, true)
+	add_box(curved_tbl, Vector3(-0.09, 0.75, 0.0), Vector3(0.92, 0.045, 0.72), tbl_dark, true, "Rect")
+	add_cyl(curved_tbl, Vector3(0.37, 0.75, 0.0), 0.36, 0.045, tbl_dark, true, "Lobe")
+	var can_white := flat_material(Color(0.86, 0.86, 0.90))
+	var can_blue := flat_material(Color(0.20, 0.36, 0.82))
+	for cp: Vector3 in [Vector3(-0.27, 0.84, -0.06), Vector3(-0.09, 0.84, 0.10), Vector3(0.27, 0.84, -0.04), Vector3(0.43, 0.84, 0.06)]:
+		add_cyl(curved_tbl, cp, 0.032, 0.13, can_white)
+		add_cyl(curved_tbl, cp + Vector3(0, 0.02, 0), 0.033, 0.045, can_blue)
+	register_movable_table(curved_tbl, "Holodeck Curved Table")
+
+	# --- THREE TIERED STEP-UP BOOTH BAYS (Mid-Right: X: +1.75..+5.80, Z: +1.50..-4.40, Y = +0.54) ---
+	# Continuous platform connecting north from Holodeck along the east wall
+	box_bounds(h, 1.75, X_RIGHT, 0.0, DECK_Y, Z_LOUNGE_END, 1.50, deck_mat, true, "RightBoothsPlatform")
+	# West-facing stairs descending from the Booth/Holodeck transition down to the Center Walkway
+	# 1) Holodeck west stairs (Z: +2.85..+3.95, X: +0.55..+1.35, sits opposite the narrower south bar section so the bulge center aisle stays unobstructed!)
+	add_stairs_x(h, 2.85, 3.95, 0.55, 1.35, 0.0, DECK_Y, 3, "HolodeckWestStairs", STAIR_WARM)
+	# 2) North booth stairs near dance floor (Z: -3.40..-4.35, X: +0.85..+1.75)
+	add_stairs_x(h, -4.35, -3.40, 0.85, 1.75, 0.0, DECK_Y, 3, "BoothNorthWestStairs", STAIR_WARM)
+	# Drink rail along the middle of the 3 booth bays overlooking center walkway (Z: +1.45..-3.38)
+	add_spindle_drink_rail(h, Vector2(1.80, 1.45), Vector2(1.80, -3.38), DECK_Y, 0.54, 0.98, true, "BoothsWestDrinkRail")
+
+	# Continuous east-wall banquette across all 3 booth bays + metallic trim strip & gig posters (1000011931.jpg!)
+	add_banquette_run(h, X_RIGHT, -4.25, 1.35, DECK_Y, vinyl_mat, vinyl_bolster, "RightBoothsBanquette")
+	var trim_metal := flat_material(Color(0.45, 0.48, 0.54))
+	trim_metal.metallic = 0.55
+	deco(h, Vector3(X_RIGHT - 0.025, DECK_Y + 1.12, -1.45), Vector3(0.03, 0.12, 5.70), trim_metal)
+
+	# Three distinct booth bays separated by waist-high dark partitions (matches sketch!)
+	var bay_centers := [0.45, -1.45, -3.35]
+	for bi in range(3):
+		var bz: float = bay_centers[bi]
+		add_rounded_table(h, Vector3(4.25, DECK_Y, bz), 0.90, 1.15, tbl_wood, leg_mat, "BoothTable_%d" % bi)
+		# Small opposing bench / chairs on west side of each booth table (clear of the X=+1.85..+3.25 raised walkway!)
+		box_bounds(h, 3.12, 3.55, DECK_Y, DECK_Y + 0.44, bz - 0.45, bz + 0.45, vinyl_mat, true, "BoothOpposingSeat_%d" % bi)
+		if bi < 2:
+			var div_z := bz - 0.95
+			box_bounds(h, 3.15, X_RIGHT, DECK_Y, DECK_Y + 0.94, div_z - 0.06, div_z + 0.06, div_wood, true, "BoothDivider_%d" % bi)
+			deco(h, Vector3(4.48, DECK_Y + 0.96, div_z), Vector3(2.68, 0.04, 0.16), tbl_dark)
+
+	# Gig posters & wall-top warm/magenta string lights along the entire East wall (1000011931.jpg!)
+	var pcols := [Color(0.75, 0.62, 0.34), Color(0.66, 0.26, 0.36), Color(0.32, 0.52, 0.72), Color(0.78, 0.74, 0.68)]
+	for i in range(11):
+		var pz := 6.80 - i * 1.05
+		deco(h, Vector3(X_RIGHT - 0.02, DECK_Y + 1.56, pz), Vector3(0.02, 0.62, 0.46), flat_material(pcols[i % 4]))
+		var sm := SphereMesh.new()
+		sm.radius = 0.022
+		sm.height = 0.044
+		var mi := MeshInstance3D.new()
+		mi.mesh = sm
+		mi.material_override = flat_material(PINK if i % 2 == 0 else WARM, 2.8, true)
+		mi.position = Vector3(X_RIGHT - 0.06, LOUNGE_CEIL_Y - 0.14, pz)
+		h.add_child(mi)
+
+func add_banquette_run(parent: Node, wall_x: float, z0: float, z1: float, base_y: float, vinyl_mat: Material, bolster_mat: Material, node_name: String) -> void:
+	var length := absf(z1 - z0)
+	var mid_z := (z0 + z1) * 0.5
+	# Seat bench against right wall (X: wall_x-0.68 .. wall_x)
+	box_bounds(parent, wall_x - 0.68, wall_x, base_y, base_y + 0.44, z0, z1, vinyl_mat, true, node_name + "_Seat")
+	# Backrest cushion
+	box_bounds(parent, wall_x - 0.18, wall_x, base_y + 0.44, base_y + 0.98, z0, z1, vinyl_mat, true, node_name + "_Back")
+	# Rolled bolster on top of backrest
+	var roll := add_cyl(parent, Vector3(wall_x - 0.12, base_y + 1.00, mid_z), 0.075, length, bolster_mat)
+	roll.rotation.x = PI / 2.0
+
+func add_rounded_table(parent: Node, base_pos: Vector3, width_x: float, depth_z: float, top_mat: Material, leg_mat: Material, node_name: String) -> void:
+	# Authentic stadium / pill-shaped rounded-end table (matches bar-overlooking-floor & default.jpg photos!)
+	var h := 0.74
+	var r := minf(width_x, depth_z) * 0.5
+	var straight := maxf(0.05, maxf(width_x, depth_z) - 2.0 * r)
+	var holder := Node3D.new()
+	holder.name = node_name
+	holder.position = base_pos
+	parent.add_child(holder)
+	if depth_z >= width_x:
+		for lz: float in [-straight * 0.38, straight * 0.38]:
+			add_cyl(holder, Vector3(0.0, h * 0.5, lz), 0.036, h, leg_mat, true)
+		box_bounds(holder, -r, r, h - 0.03, h + 0.02, -straight * 0.5, straight * 0.5, top_mat, true)
+		add_cyl(holder, Vector3(0.0, h - 0.005, -straight * 0.5), r, 0.05, top_mat, true)
+		add_cyl(holder, Vector3(0.0, h - 0.005, straight * 0.5), r, 0.05, top_mat, true)
+	else:
+		for lx: float in [-straight * 0.38, straight * 0.38]:
+			add_cyl(holder, Vector3(lx, h * 0.5, 0.0), 0.036, h, leg_mat, true)
+		box_bounds(holder, -straight * 0.5, straight * 0.5, h - 0.03, h + 0.02, -r, r, top_mat, true)
+		add_cyl(holder, Vector3(-straight * 0.5, h - 0.005, 0.0), r, 0.05, top_mat, true)
+		add_cyl(holder, Vector3(straight * 0.5, h - 0.005, 0.0), r, 0.05, top_mat, true)
+	register_movable_table(holder, node_name.replace("_", " "))
+
+## Long narrow capsule/pill-shaped drink table with 2 slender black legs (matches foreground table overlooking dance floor!).
+func add_stadium_drink_table(parent: Node, base_pos: Vector3, length: float, width: float, height: float, yaw_deg: float, top_mat: Material, leg_mat: Material, with_fin: bool, node_name: String, label := "") -> void:
+	var holder := Node3D.new()
+	holder.name = node_name
+	holder.position = base_pos
+	holder.rotation.y = deg_to_rad(yaw_deg)
+	parent.add_child(holder)
+	var r := width * 0.5
+	var straight := maxf(0.10, length - 2.0 * r)
+	for lx: float in [-straight * 0.36, straight * 0.36]:
+		add_cyl(holder, Vector3(lx, height * 0.5, 0.0), 0.035, height, leg_mat, true)
+		deco(holder, Vector3(lx, 0.02, 0.0), Vector3(0.18, 0.03, 0.32), leg_mat)
+	box_bounds(holder, -straight * 0.5, straight * 0.5, height - 0.025, height + 0.025, -r, r, top_mat, true)
+	add_cyl(holder, Vector3(-straight * 0.5, height, 0.0), r, 0.05, top_mat, true)
+	add_cyl(holder, Vector3(straight * 0.5, height, 0.0), r, 0.05, top_mat, true)
+	if with_fin:
+		deco(holder, Vector3(0.0, height + 0.09, -r + 0.03), Vector3(straight * 0.85, 0.14, 0.03), top_mat)
+	register_movable_table(holder, label if label != "" else node_name)
+
+func add_chair(parent: Node, pos: Vector3, yaw: float, mat: Material) -> void:
+	var ch := Node3D.new()
+	ch.position = pos
+	ch.rotation.y = yaw
+	parent.add_child(ch)
+	deco(ch, Vector3(0, 0.44, 0), Vector3(0.40, 0.04, 0.40), mat)
+	deco(ch, Vector3(0, 0.66, -0.18), Vector3(0.38, 0.42, 0.04), mat)
+	for lx in [-0.16, 0.16]:
+		for lz in [-0.16, 0.16]:
+			deco(ch, Vector3(lx, 0.22, lz), Vector3(0.035, 0.44, 0.035), mat)
+
+# ---------- Structural Square Black Columns in the Lounge (default.jpg & 1000011931.jpg) ----------
+
+func build_center_columns() -> void:
+	var c := group_node("LoungeColumns")
+	var col_mat := flat_material(Color(0.06, 0.055, 0.075))
+	col_mat.roughness = 0.65
+	var poster_a := flat_material(Color(0.76, 0.28, 0.26))
+	var poster_b := flat_material(Color(0.28, 0.42, 0.78))
+	var light_c := flat_material(Color(0.28, 0.92, 1.0), 2.8, true)
+	var light_r := flat_material(Color(1.0, 0.35, 0.45), 2.8, true)
+
+	# Structural columns standing RIGHT ON THE OUTER RIM of the crept-out bar bulge (matches default.jpg & 1000011931.jpg!)
+	for idx in range(2):
+		var cz: float = [1.48, -1.78][idx]
+		box_bounds(c, -1.02, -0.66, 0.0, LOUNGE_CEIL_Y, cz - 0.18, cz + 0.18, col_mat, true, "SquareLoungeColumn_%d" % idx)
+		# Layered posters on faces
+		deco(c, Vector3(-0.65, 1.65, cz), Vector3(0.015, 0.48, 0.28), poster_a if idx == 0 else poster_b)
+		deco(c, Vector3(-0.84, 1.80, cz + 0.19), Vector3(0.28, 0.44, 0.015), poster_b if idx == 0 else poster_a)
+		for k in range(8):
+			var ly := 1.15 + k * 0.22
+			var ang := float(k) * 1.2
+			var sm := SphereMesh.new()
+			sm.radius = 0.018
+			sm.height = 0.036
+			var mi := MeshInstance3D.new()
+			mi.mesh = sm
+			mi.material_override = light_c if k % 2 == 0 else light_r
+			mi.position = Vector3(-0.84 + cos(ang) * 0.21, ly, cz + sin(ang) * 0.21)
+			c.add_child(mi)
+
+# ---------- Zone 5A: Left Dance-Floor L-Wrap Bench, Art Row & Nebula Mural ----------
+
+func build_left_dancefloor_benches() -> void:
+	var b := group_node("LeftDanceFloorBenches")
+	var riser_h := 0.18
+	var riser_mat := flat_material(Color(0.14, 0.11, 0.15))
+	var vinyl_dark := flat_material(Color(0.11, 0.09, 0.13))
+	vinyl_dark.roughness = 0.52
+	var glow := flat_material(STAIR_WARM, 1.25)
+
+	# Low 1-step riser along west dance-floor wall (X: -5.80..-4.20, Z: -4.40..-11.20)
+	box_bounds(b, X_LEFT, -4.20, 0.0, riser_h, -11.20, Z_LOUNGE_END, riser_mat, true, "LeftBenchRiser")
+	ramp_x(b, -4.20, -3.72, -11.20, Z_LOUNGE_END, riser_h, 0.0, "LeftBenchRiserRamp")
+	deco(b, Vector3(-4.19, riser_h - 0.01, -7.80), Vector3(0.025, 0.022, 6.80), glow, "LeftBenchRiserNosing")
+
+	# L-Wrap Bench right behind the north bar wall (Z: -4.45..-5.15, X: -5.80..-3.85, matches sketch!)
+	box_bounds(b, X_LEFT, -4.15, riser_h, riser_h + 0.44, -5.15, -4.45, vinyl_dark, true, "LWrapSeat")
+	box_bounds(b, X_LEFT, -4.15, riser_h + 0.44, riser_h + 0.94, -4.62, -4.45, vinyl_dark, true, "LWrapBack")
+	add_cyl(b, Vector3(-4.15, riser_h + 0.22, -4.80), 0.35, 0.44, vinyl_dark, true, "LWrapRoundedEnd")
+	var roll_l := add_cyl(b, Vector3(-4.95, riser_h + 0.96, -4.54), 0.07, 1.65, vinyl_dark)
+	roll_l.rotation.z = PI / 2.0
+
+	# Continuous banquette along west wall (Z: -5.15..-11.10)
+	box_bounds(b, X_LEFT, -5.12, riser_h, riser_h + 0.44, -11.10, -5.15, vinyl_dark, true, "LeftWallBenchSeat")
+	box_bounds(b, X_LEFT, -5.62, riser_h + 0.44, riser_h + 0.94, -11.10, -5.15, vinyl_dark, true, "LeftWallBenchBack")
+	var roll_w := add_cyl(b, Vector3(-5.66, riser_h + 0.96, -8.12), 0.07, 5.95, vinyl_dark)
+	roll_w.rotation.x = PI / 2.0
+	deco(b, Vector3(-5.11, riser_h + 0.14, -8.12), Vector3(0.015, 0.025, 5.85), glow)
+
+	# Small round cocktail tables along the left banquette (movable!)
+	var tbl_mat := flat_material(Color(0.24, 0.15, 0.11))
+	var leg_mat := flat_material(Color(0.18, 0.18, 0.20))
+	var left_tzs := [-6.10, -7.85, -9.60]
+	for lti in range(left_tzs.size()):
+		var tz: float = left_tzs[lti]
+		var ltbl := Node3D.new()
+		ltbl.name = "LeftBenchTable_%d" % lti
+		ltbl.position = Vector3(-4.62, riser_h, tz)
+		b.add_child(ltbl)
+		add_cyl(ltbl, Vector3(0.0, 0.37, 0.0), 0.04, 0.74, leg_mat, true)
+		add_cyl(ltbl, Vector3(0.0, 0.75, 0.0), 0.34, 0.04, tbl_mat, true)
+		register_movable_table(ltbl, "Left Bench Table %d" % (lti + 1))
+
+	# Continuous row of 7 dark-framed procedural art pieces + cool-white top picture lights (kaSyb0XwjnA!)
+	var frame_mat := flat_material(Color(0.08, 0.06, 0.05))
+	var hood_mat := flat_material(Color(0.14, 0.14, 0.16))
+	var pic_light := flat_material(COOL_WHITE, 3.6, true)
+	var bg_cols := [Color(0.14, 0.12, 0.18), Color(0.18, 0.12, 0.12), Color(0.10, 0.16, 0.20), Color(0.16, 0.14, 0.10), Color(0.12, 0.12, 0.16), Color(0.18, 0.10, 0.16), Color(0.12, 0.17, 0.15)]
+	var acc_cols := [Color(0.75, 0.32, 0.24), Color(0.28, 0.62, 0.72), Color(0.82, 0.56, 0.22), Color(0.68, 0.28, 0.62), Color(0.32, 0.74, 0.58), Color(0.84, 0.38, 0.32), Color(0.45, 0.52, 0.85)]
+	for idx in range(7):
+		var az := -5.55 - idx * 0.82
+		deco(b, Vector3(X_LEFT + 0.025, 1.60, az), Vector3(0.04, 0.66, 0.66), frame_mat)
+		deco(b, Vector3(X_LEFT + 0.048, 1.60, az), Vector3(0.02, 0.56, 0.56), flat_material(bg_cols[idx]))
+		deco(b, Vector3(X_LEFT + 0.060, 1.64, az - 0.06), Vector3(0.01, 0.24, 0.22), flat_material(acc_cols[idx]))
+		deco(b, Vector3(X_LEFT + 0.060, 1.48, az + 0.08), Vector3(0.01, 0.14, 0.26), flat_material(acc_cols[(idx + 3) % 7]))
+		deco(b, Vector3(X_LEFT + 0.09, 1.98, az), Vector3(0.11, 0.045, 0.16), hood_mat)
+		deco(b, Vector3(X_LEFT + 0.11, 1.95, az), Vector3(0.07, 0.028, 0.14), pic_light)
+
+	# Procedural orange/red/magenta nebula mural wash on the upper west wall (kaSyb0XwjnA & h59eoK2Tgak)
+	var neb_w := 192
+	var neb_h := 48
+	var neb_img := Image.create(neb_w, neb_h, false, Image.FORMAT_RGBA8)
+	for py in range(neb_h):
+		var v := float(py) / float(neb_h - 1)
+		for px in range(neb_w):
+			var u := float(px) / float(neb_w - 1)
+			var ridge := 0.56 - 0.14 * sin(u * PI) - 0.06 * sin(u * PI * 3.2 + 0.6)
+			var dy := (v - ridge) / 0.24
+			var env_x := sin(u * PI)
+			var g_core := exp(-dy * dy) * pow(env_x, 0.55)
+			var g_hi := exp(-pow((v - (ridge - 0.16)) / 0.18, 2.0)) * pow(env_x, 0.7)
+			var g_low := exp(-pow((v - (ridge + 0.18)) / 0.22, 2.0)) * pow(env_x, 0.5)
+			var r := clampf(0.05 + 0.90 * g_core + 0.56 * g_hi + 0.72 * g_low, 0.0, 1.0)
+			var gr := clampf(0.04 + 0.34 * g_core + 0.08 * g_hi + 0.12 * g_low, 0.0, 1.0)
+			var bl := clampf(0.06 + 0.08 * g_core + 0.40 * g_hi + 0.05 * g_low, 0.0, 1.0)
+			neb_img.set_pixel(px, py, Color(r, gr, bl, 1.0))
+	var neb_tex := ImageTexture.create_from_image(neb_img)
+	var neb_mat := StandardMaterial3D.new()
+	neb_mat.albedo_texture = neb_tex
+	neb_mat.emission_enabled = true
+	neb_mat.emission_texture = neb_tex
+	neb_mat.emission_energy_multiplier = 0.85
+	neb_mat.roughness = 0.95
+	var neb_quad := QuadMesh.new()
+	neb_quad.size = Vector2(6.2, 1.75)
+	var neb_mi := MeshInstance3D.new()
+	neb_mi.name = "LeftNebulaMural"
+	neb_mi.mesh = neb_quad
+	neb_mi.material_override = neb_mat
+	neb_mi.rotation.y = PI / 2.0
+	neb_mi.position = Vector3(X_LEFT + 0.02, 2.90, -8.10)
+	b.add_child(neb_mi)
+
+	# Horizontal UV/blue-purple fluorescent tube running along upper west wall above left benches (matches bar-from-floor photo & kaSyb0XwjnA!)
+	deco(b, Vector3(X_LEFT + 0.06, 3.84, -7.80), Vector3(0.05, 0.05, 6.40), flat_material(Color(0.42, 0.32, 1.0), 3.4, true), "LeftWallUpperUVTube")
+
+	# Stage-left circular porthole projection screen & speaker stack alcove (matches 1000011932.jpg & top-left box in sketch!)
+	var port_mat := flat_material(Color(0.28, 0.34, 0.40), 0.72)
+	var port_disc := add_cyl(b, Vector3(X_LEFT + 0.04, 1.72, -12.35), 0.76, 0.04, port_mat, false, "StageLeftPortholeScreen")
+	port_disc.rotation.z = PI / 2.0
+	var port_ring := add_cyl(b, Vector3(X_LEFT + 0.02, 1.72, -12.35), 0.82, 0.03, flat_material(Color(0.04, 0.04, 0.05)))
+	port_ring.rotation.z = PI / 2.0
+	deco(b, Vector3(X_LEFT + 0.07, 1.68, -12.15), Vector3(0.02, 0.45, 0.32), flat_material(Color(0.75, 0.25, 0.22), 0.8))
+	deco(b, Vector3(X_LEFT + 0.07, 1.82, -12.55), Vector3(0.02, 0.25, 0.42), flat_material(Color(0.25, 0.72, 0.45), 0.7))
+	# Stage-left PA speaker stack tucked by the stage
+	box_bounds(b, -5.65, -4.45, 0.0, 2.15, -14.20, -13.15, flat_material(Color(0.06, 0.06, 0.07)), true, "StageLeftPAStack")
+
+# ---------- Zone 5B: Angled / Chamfered DJ Booth ("DJ" in sketch) & East Exit Wall ----------
+
+func build_angled_dj_booth_and_east_wall() -> void:
+	var dj := group_node("AngledDJBooth")
+	var floor_mat := flat_material(Color(0.18, 0.14, 0.16))
+	var panel_wood := tex_material("bar_front", 0.9)
+	var trim_dark := flat_material(Color(0.08, 0.07, 0.09))
+	var rack_mat := flat_material(Color(0.14, 0.14, 0.18))
+
+	# Exact flush angled DJ Booth floor (Y = +0.54, strictly flush inside the chamfered walls!)
+	var dj_poly := [
+		Vector2(2.25, -4.55),
+		Vector2(X_RIGHT, -4.55),
+		Vector2(X_RIGHT, -9.12),
+		Vector2(2.25, -7.25),
+	]
+	add_prism(dj, dj_poly, 0.0, DECK_Y, floor_mat, true, "DJFloorPolygon")
+
+	# Solid South wall separating DJ booth from Booth Bay 3 (DJ enters from the small NE corner door beside the Exit door!)
+	box_bounds(dj, 2.20, X_RIGHT, DECK_Y, DECK_Y + 1.12, -4.70, -4.54, panel_wood, true, "DJSouthSolidWall")
+	deco(dj, Vector3(4.00, DECK_Y + 1.14, -4.62), Vector3(3.64, 0.05, 0.22), trim_dark)
+
+	# West enclosure wall facing the dance floor (X = +2.25, Z: -4.55..-7.25)
+	box_bounds(dj, 2.18, 2.34, 0.0, DECK_Y + 1.12, -7.25, -4.55, panel_wood, true, "DJWestWall")
+	deco(dj, Vector3(2.26, DECK_Y + 1.14, -5.90), Vector3(0.24, 0.05, 2.74), trim_dark)
+	deco(dj, Vector3(2.17, DECK_Y + 1.13, -5.90), Vector3(0.025, 0.03, 2.66), flat_material(STAIR_WARM, 1.5))
+
+	# Signature ANGLED / CHAMFERED stage-facing enclosure wall stopping 0.80 m short of the East wall
+	# to leave the small single-person corner DJ door right beside (to the right of) the East Exit Door!
+	var p_a := Vector2(2.25, -7.25)
+	var p_b := Vector2(4.96, -8.68)
+	var diff := p_b - p_a
+	var ang_len := diff.length()
+	var ang_mid := (p_a + p_b) * 0.5
+	var ang_yaw := -atan2(diff.y, diff.x)
+	var angled_wall := add_box(dj, Vector3(ang_mid.x, (DECK_Y + 1.12) * 0.5, ang_mid.y), Vector3(ang_len, DECK_Y + 1.12, 0.18), panel_wood, true, "DJAngledFrontWall")
+	angled_wall.rotation.y = ang_yaw
+	var angled_cap := deco(dj, Vector3(ang_mid.x, DECK_Y + 1.14, ang_mid.y), Vector3(ang_len + 0.08, 0.05, 0.26), trim_dark)
+	angled_cap.rotation.y = ang_yaw
+	var angled_glow := deco(dj, Vector3(ang_mid.x - 0.06, DECK_Y + 1.13, ang_mid.y - 0.09), Vector3(ang_len, 0.03, 0.025), flat_material(CYAN, 1.6))
+	angled_glow.rotation.y = ang_yaw
+
+	# Small single-person DJ corner doorway & 3 compact steps right at the NE corner beside the Exit Door!
+	# Doorway clear width: X: +5.00..+5.76 (~0.76 m wide, snug single-person entry!), steps Z: -9.70 -> -8.92
+	add_stairs_z(dj, 5.02, 5.76, -9.70, -8.92, 0.0, DECK_Y, 3, "DJCornerEntryStairs", CYAN)
+	# Doorpost on west jamb + small wooden single-person gate swung open inward along the East wall
+	deco(dj, Vector3(4.98, DECK_Y + 0.58, -8.72), Vector3(0.08, 1.16, 0.08), trim_dark, "DJDoorJamb")
+	deco(dj, Vector3(5.72, DECK_Y + 0.54, -8.38), Vector3(0.06, 1.04, 0.68), flat_material(Color(0.28, 0.17, 0.11)), "DJSmallCornerDoorLeaf")
+	deco(dj, Vector3(5.68, DECK_Y + 0.68, -8.12), Vector3(0.05, 0.12, 0.05), flat_material(AMBER, 0.6))
+
+	# DJ Turntable Console inside along the west edge (leaves roomy DJ floor & clear NE entry!)
+	box_bounds(dj, 2.38, 3.12, DECK_Y, DECK_Y + 0.96, -7.05, -5.00, trim_dark, true, "DJConsoleDesk")
+	var platter_mat := flat_material(Color(0.04, 0.04, 0.05))
+	var label_c := flat_material(CYAN, 1.8)
+	for tz in [-5.50, -6.60]:
+		add_cyl(dj, Vector3(2.74, DECK_Y + 0.98, tz), 0.21, 0.028, platter_mat)
+		add_cyl(dj, Vector3(2.74, DECK_Y + 0.995, tz), 0.055, 0.028, label_c)
+	deco(dj, Vector3(2.74, DECK_Y + 0.99, -6.05), Vector3(0.42, 0.02, 0.44), flat_material(Color(0.32, 1.0, 0.72), 2.1), "DJMixerGlow")
+	# Dual back equipment shelves shifted slightly south so NE corner door entry stays wide open!
+	for sz in [-5.35, -6.70]:
+		box_bounds(dj, 5.22, X_RIGHT, DECK_Y + 0.95, DECK_Y + 1.65, sz - 0.42, sz + 0.42, rack_mat, true, "DJBackRack_%d" % int(-sz * 10))
+		deco(dj, Vector3(5.20, DECK_Y + 1.38, sz), Vector3(0.02, 0.14, 0.66), flat_material(Color(0.25, 0.85, 1.0), 1.2))
+
+	# Overhead DJ Booth Canopy & Glowing "DJ" Sign
+	deco(dj, Vector3(4.00, 3.68, -6.55), Vector3(3.60, 0.12, 3.90), trim_dark, "DJCanopyRoof")
+	for px in [2.30]:
+		for pz in [-4.65, -7.20]:
+			deco(dj, Vector3(px, 2.66, pz), Vector3(0.10, 2.04, 0.10), trim_dark)
+	var dj_sign := label3d(dj, "DJ", Vector3(2.15, 3.74, -5.90), 0.011, CYAN)
+	dj_sign.rotation.y = -PI / 2.0
+	var dj_front_lbl := label3d(dj, "DJ BOOTH", Vector3(2.14, 1.08, -5.90), 0.0042, STAIR_WARM)
+	dj_front_lbl.rotation.y = -PI / 2.0
+
+	# --- East Side Fire Exit Door (Immediately left/stage-ward of the small DJ corner door: Z = -10.00..-11.05) ---
+	deco(dj, Vector3(X_RIGHT - 0.04, 1.12, -10.52), Vector3(0.08, 2.24, 1.12), flat_material(Color(0.12, 0.13, 0.14)), "EastExitDoorFrame")
+	deco(dj, Vector3(X_RIGHT - 0.06, 1.08, -10.52), Vector3(0.05, 2.12, 0.98), flat_material(Color(0.08, 0.09, 0.10)), "EastExitDoorLeaf")
+	deco(dj, Vector3(X_RIGHT - 0.10, 1.02, -10.52), Vector3(0.04, 0.08, 0.72), flat_material(Color(0.55, 0.56, 0.60)), "ExitPanicBar")
+	deco(dj, Vector3(X_RIGHT - 0.10, 2.48, -10.52), Vector3(0.10, 0.24, 0.44), flat_material(Color(0.12, 0.04, 0.04)))
+	var exit_lbl := label3d(dj, "EXIT", Vector3(X_RIGHT - 0.16, 2.48, -10.52), 0.0022, RED)
+	exit_lbl.rotation.y = -PI / 2.0
+
+	# Stage-right blue-washed mural wall with recessed brick niche + iconic vertical "ZAPHOD BEEBLEBROX" sign & fire extinguisher!
+	deco(dj, Vector3(X_RIGHT - 0.03, 1.55, -12.85), Vector3(0.04, 2.50, 2.20), flat_material(Color(0.12, 0.20, 0.34), 0.25), "StageRightBlueWall")
+	deco(dj, Vector3(X_RIGHT - 0.06, 1.72, -12.95), Vector3(0.08, 0.72, 1.05), tex_material("red_brick", 1.2), "StageRightBrickNiche")
+	var yr_lbl := label3d(dj, "1998...", Vector3(X_RIGHT - 0.08, 1.18, -12.95), 0.0018, Color(0.58, 0.80, 1.0))
+	yr_lbl.rotation.y = -PI / 2.0
+
+	# Iconic Tall Vertical "ZAPHOD BEEBLEBROX" Sign on the East Wall (matches bar-overlooking-dancefloor photo!)
+	var vz := -11.45
+	deco(dj, Vector3(X_RIGHT - 0.04, 1.92, vz + 0.18), Vector3(0.04, 2.05, 0.34), flat_material(Color(0.04, 0.04, 0.05)), "VertZaphodSignLeft")
+	deco(dj, Vector3(X_RIGHT - 0.04, 1.92, vz - 0.14), Vector3(0.04, 2.05, 0.28), flat_material(Color(0.54, 0.64, 0.74)), "VertZaphodSignRight")
+	var vz_l := label3d(dj, "Z\nA\nP\nH\nO\nD", Vector3(X_RIGHT - 0.075, 1.95, vz + 0.18), 0.0029, Color(0.92, 0.18, 0.14))
+	vz_l.rotation.y = -PI / 2.0
+	var vz_r := label3d(dj, "B\nE\nE\nB\nL\nE\nB\nR\nO\nX", Vector3(X_RIGHT - 0.075, 1.95, vz - 0.14), 0.0016, Color(0.95, 0.96, 0.98))
+	vz_r.rotation.y = -PI / 2.0
+
+	# Ceiling-hung black TV monitor & red fire extinguisher on stage-right east wall (matches photo!)
+	var tv_mount := deco(dj, Vector3(4.55, 3.30, -11.65), Vector3(0.92, 0.56, 0.10), flat_material(Color(0.05, 0.05, 0.06)), "DanceFloorCeilingTV")
+	tv_mount.rotation.y = deg_to_rad(-32.0)
+	tv_mount.rotation.x = deg_to_rad(14.0)
+	deco(dj, Vector3(4.55, 3.82, -11.65), Vector3(0.06, 0.92, 0.06), flat_material(Color(0.08, 0.08, 0.09)))
+	add_cyl(dj, Vector3(X_RIGHT - 0.14, 1.32, -12.15), 0.075, 0.44, flat_material(Color(0.85, 0.10, 0.08)), false, "WallFireExtinguisher")
+
+	# Stage-right square structural post at front-right corner of stage (matches photo!)
+	box_bounds(dj, 3.22, 3.50, 0.0, CLUB_CEIL_Y, -11.92, -11.64, flat_material(Color(0.06, 0.06, 0.07)), true, "StageRightSquarePost")
+
+# ---------- Zone 5C: Iconic Red-Banded Round Dance-Floor Pillars & Main Stage ----------
+
+func build_dancefloor_pillars_and_stage() -> void:
+	var st := group_node("PillarsAndStage")
+
+	# --- TWO Iconic Round Black Poster-Wrapped Pillars with Red-Banded Circular Drink Ledges (1000011932.jpg!) ---
+	var pillar_mat := flat_material(Color(0.055, 0.055, 0.065))
+	var ledge_black := flat_material(Color(0.06, 0.06, 0.07))
+	ledge_black.roughness = 0.35
+	var ledge_red := flat_material(Color(0.86, 0.12, 0.10), 0.22)
+	var poster_mat_1 := flat_material(Color(0.80, 0.58, 0.32), 0.12)
+	var poster_mat_2 := flat_material(Color(0.45, 0.62, 0.82), 0.12)
+
+	# Pillar 1: Prominent central dance-floor pillar (drawn right in front of DJ in sketch!)
+	# Pillar 2: Stage-front pillar (recreates the foreground/midground pair in 1000011932.jpg!)
+	var pillar_positions := [Vector2(-0.65, -7.85), Vector2(-2.35, -10.85)]
+	for idx in range(pillar_positions.size()):
+		var pp: Vector2 = pillar_positions[idx]
+		add_cyl(st, Vector3(pp.x, CLUB_CEIL_Y * 0.5, pp.y), 0.20, CLUB_CEIL_Y, pillar_mat, true, "RoundDancePillar_%d" % idx)
+		# Layered poster sleeve wraps around eye height
+		add_cyl(st, Vector3(pp.x, 1.72, pp.y), 0.206, 0.56, poster_mat_1 if idx == 0 else poster_mat_2)
+		add_cyl(st, Vector3(pp.x, 2.28, pp.y), 0.204, 0.36, poster_mat_2 if idx == 0 else poster_mat_1)
+		# Circular drink ledge (0.84 m diameter) with bright red perimeter band!
+		add_cyl(st, Vector3(pp.x, 1.06, pp.y), 0.42, 0.12, ledge_black, true, "PillarDrinkLedge_%d" % idx)
+		add_cyl(st, Vector3(pp.x, 1.06, pp.y), 0.426, 0.062, ledge_red)
+
+	# --- MAIN STAGE (6.80 m wide x 4.40 m deep x 0.91 m high: X: -3.40..+3.40, Z: -11.85..-16.25) ---
+	var stage_deck := tex_material("stage_wood", 1.2)
+	var stage_dark := flat_material(Color(0.08, 0.08, 0.10))
+	box_bounds(st, -3.40, 3.40, 0.0, STAGE_Y, Z_BACK, -11.85, stage_deck, true, "MainStageDeck")
+	# Front lip trim
+	deco(st, Vector3(0.0, STAGE_Y - 0.02, -11.83), Vector3(6.82, 0.04, 0.05), flat_material(STAIR_WARM, 0.85), "StageLipTrim")
+
+	# Walkable white-striped stage steps on BOTH front flanks (matches 1000011932.jpg!)
+	add_stairs_z(st, -4.15, -3.42, -11.55, -12.85, 0.0, STAGE_Y, 5, "StageStairsLeft", Color(0.92, 0.92, 0.95))
+	add_stairs_z(st, 3.42, 4.15, -11.55, -12.85, 0.0, STAGE_Y, 5, "StageStairsRight", Color(0.92, 0.92, 0.95))
+
+	# Iconic Black-and-White Vertical Striped Stage Backdrop Curtains (literally visible in 1000011932.jpg!)
+	var stripe_w := flat_material(Color(0.84, 0.84, 0.88))
+	var stripe_b := flat_material(Color(0.04, 0.04, 0.05))
+	for i in range(34):
+		var sx := -3.30 + i * 0.20
+		deco(st, Vector3(sx, STAGE_Y + 1.68, Z_BACK + 0.08), Vector3(0.10, 3.36, 0.04), stripe_w if i % 2 == 0 else stripe_b)
+	# Angled stage-right striped wing curtain (matches right side of stage in 1000011932.jpg!)
+	for i in range(14):
+		var t := float(i) / 13.0
+		var wx := lerpf(3.40, 4.60, t)
+		var wz := lerpf(-16.10, -13.10, t)
+		var sw := deco(st, Vector3(wx, STAGE_Y + 1.62, wz), Vector3(0.10, 3.24, 0.06), stripe_w if i % 2 == 0 else stripe_b)
+		sw.rotation.y = deg_to_rad(-68.0)
+
+	# Stage-right PA stack
+	box_bounds(st, 4.35, 5.50, 0.0, 2.15, -14.20, -13.15, flat_material(Color(0.06, 0.06, 0.07)), true, "StageRightPAStack")
+
+	# 4 Front Wedge Monitors along stage lip
+	for mx in [-2.1, -0.7, 0.7, 2.1]:
+		var wedge := deco(st, Vector3(mx, STAGE_Y + 0.13, -12.12), Vector3(0.54, 0.26, 0.36), stage_dark)
+		wedge.rotation.x = deg_to_rad(24.0)
+
+	# Iconic "ZAPHOD BEEBLEBROX" Stage Back-Wall Banner behind the drum kit (matches band-setup photo!)
+	deco(st, Vector3(0.0, STAGE_Y + 1.88, Z_BACK + 0.14), Vector3(3.10, 0.92, 0.04), flat_material(Color(0.04, 0.04, 0.05)), "StageZaphodBannerBg")
+	deco(st, Vector3(0.0, STAGE_Y + 1.88, Z_BACK + 0.13), Vector3(3.20, 1.00, 0.02), flat_material(Color(0.84, 0.66, 0.16), 0.35), "StageZaphodBannerBorder")
+	label3d(st, "ZAPHOD", Vector3(0.0, STAGE_Y + 2.04, Z_BACK + 0.18), 0.0046, Color(0.98, 0.82, 0.22))
+	label3d(st, "BEEBLEBROX", Vector3(0.0, STAGE_Y + 1.66, Z_BACK + 0.18), 0.0022, Color(0.95, 0.92, 0.82))
+
+	# Orange amp stack on stage-left + guitar/bass amp cabs on stage-right (matches band-setup photo!)
+	var orange_amp := flat_material(Color(0.88, 0.42, 0.10))
+	var grille_tan := flat_material(Color(0.76, 0.66, 0.50))
+	deco(st, Vector3(-2.68, STAGE_Y + 0.38, -13.65), Vector3(0.72, 0.74, 0.42), orange_amp, "OrangeAmpCab")
+	deco(st, Vector3(-2.68, STAGE_Y + 0.38, -13.43), Vector3(0.62, 0.62, 0.02), grille_tan)
+	deco(st, Vector3(-2.68, STAGE_Y + 0.90, -13.65), Vector3(0.66, 0.28, 0.34), orange_amp, "OrangeAmpHead")
+	deco(st, Vector3(2.48, STAGE_Y + 0.48, -14.15), Vector3(0.68, 0.96, 0.44), flat_material(Color(0.10, 0.10, 0.12)), "StageRightAmpCab")
+	deco(st, Vector3(2.48, STAGE_Y + 0.48, -13.92), Vector3(0.58, 0.82, 0.02), flat_material(Color(0.78, 0.78, 0.80)))
+
+	# Minimalist Drum Kit + Vocal Mic Stand on Stage for human-scale reference
+	var drum_shell := flat_material(Color(0.42, 0.14, 0.12))
+	var drum_head := flat_material(Color(0.88, 0.86, 0.80))
+	var chrome := flat_material(Color(0.75, 0.78, 0.82))
+	chrome.metallic = 0.8
+	chrome.roughness = 0.2
+	var brass := flat_material(Color(0.84, 0.70, 0.28))
+	brass.metallic = 0.85
+	var kick := add_cyl(st, Vector3(0.0, STAGE_Y + 0.34, -14.55), 0.32, 0.44, drum_shell)
+	kick.rotation.x = PI / 2.0
+	var kick_face := add_cyl(st, Vector3(0.0, STAGE_Y + 0.34, -14.32), 0.30, 0.02, drum_head)
+	kick_face.rotation.x = PI / 2.0
+	add_cyl(st, Vector3(-0.46, STAGE_Y + 0.32, -14.42), 0.20, 0.46, drum_shell)
+	add_cyl(st, Vector3(0.44, STAGE_Y + 0.56, -14.38), 0.18, 0.16, drum_shell)
+	add_cyl(st, Vector3(-0.68, STAGE_Y + 0.65, -14.20), 0.015, 1.30, chrome)
+	add_cyl(st, Vector3(-0.68, STAGE_Y + 1.30, -14.20), 0.24, 0.015, brass)
+	add_cyl(st, Vector3(0.68, STAGE_Y + 0.70, -14.20), 0.015, 1.40, chrome)
+	add_cyl(st, Vector3(0.68, STAGE_Y + 1.40, -14.20), 0.28, 0.015, brass)
+	# Front center vocal mic stand
+	add_cyl(st, Vector3(0.0, STAGE_Y + 0.02, -12.68), 0.16, 0.03, stage_dark)
+	add_cyl(st, Vector3(0.0, STAGE_Y + 0.76, -12.68), 0.014, 1.48, chrome)
+
+	# Overhead Stage Lighting Trusses & Par Cans
+	var truss_mat := flat_material(Color(0.16, 0.16, 0.19))
+	truss_mat.metallic = 0.6
+	for tz in [-11.95, -14.85]:
+		deco(st, Vector3(0.0, 3.74, tz), Vector3(7.4, 0.22, 0.22), truss_mat, "StageTruss_%d" % int(-tz))
+		deco(st, Vector3(0.0, 3.62, tz), Vector3(7.2, 0.025, 0.14), flat_material(WARM, 0.9))
+		for ci in range(6):
+			var cx := lerpf(-2.8, 2.8, float(ci) / 5.0)
+			var can := add_cyl(st, Vector3(cx, 3.52, tz + 0.08), 0.085, 0.22, stage_dark)
+			can.rotation.x = deg_to_rad(-35.0)
+			var lens := add_cyl(st, Vector3(cx, 3.44, tz + 0.15), 0.072, 0.02, flat_material([WARM, COOL_WHITE, PINK, CYAN][ci % 4], 3.2, true))
+			lens.rotation.x = deg_to_rad(-35.0)
+
+# ---------- Lighting ----------
+
+func add_lighting() -> void:
+	var lights := Node3D.new()
+	lights.name = "ClubLighting"
+	add_child(lights)
+
+	var moon := DirectionalLight3D.new()
+	moon.name = "Moonlight"
+	moon.light_color = Color(0.55, 0.62, 0.9)
+	moon.light_energy = 0.25
+	lights.add_child(moon)
+	moon.rotation_degrees = Vector3(-50, 30, 0)
+
+	# Exterior facade neon & alcove wash
+	lamp(lights, Vector3(-3.0, 4.7, 13.6), CYAN, 6.0, 2.2)
+	lamp(lights, Vector3(3.0, 4.7, 13.6), CYAN, 6.0, 2.2)
+	lamp(lights, Vector3(-3.0, 4.4, 13.6), PINK, 6.0, 2.4)
+	lamp(lights, Vector3(3.0, 4.4, 13.6), PINK, 6.0, 2.4)
+	lamp(lights, Vector3(0.0, 3.6, 13.8), AMBER, 6.5, 1.6)
+	lamp(lights, Vector3(-3.0, 3.0, 11.6), WARM, 4.5, 2.8)
+	lamp(lights, Vector3(-3.6, 6.1, 13.1), DEEP_RED, 3.6, 1.5)
+	lamp(lights, Vector3(0.0, 6.1, 13.1), DEEP_RED, 3.6, 1.5)
+	lamp(lights, Vector3(3.6, 6.1, 13.1), DEEP_RED, 3.6, 1.5)
+
+	# Zone 1: Vestibule, Lobby, Coat Check & WC Stairwell
+	lamp(lights, Vector3(-1.4, 2.65, 9.20), WARM, 5.5, 2.6, "VestibuleLight")
+	lamp(lights, Vector3(-0.6, 2.65, 6.75), Color(1.0, 0.68, 0.52), 6.2, 2.5, "CentralLobbyLight")
+	lamp(lights, Vector3(-3.4, 2.45, 7.10), AMBER, 4.5, 2.0, "CoatCheckLight")
+	lamp(lights, Vector3(-7.0, 1.05, 5.82), CYAN, 4.8, 1.8, "WCWestStairLight")
+	lamp(lights, Vector3(-9.5, 0.25, 5.82), Color(0.24, 0.50, 1.0), 4.2, 2.2, "WCBasementHallLight")
+
+	# Zone 2: Raised Bar (cool backlit bottles + purple bar tube + colored soffit downlights + white-brick nook wash)
+	lamp(lights, Vector3(-4.8, 2.10, 0.60), Color(0.75, 0.65, 1.0), 6.2, 3.2, "BarBacklight")
+	lamp(lights, Vector3(-4.9, 2.25, -2.95), WARM, 3.2, 1.9, "BarNorthNookWarmLight")
+	lamp(lights, Vector3(-3.2, 2.40, -0.60), Color(0.28, 0.65, 1.0), 4.8, 2.2, "BarSoffitBlueGlow")
+	lamp(lights, Vector3(-2.6, 2.55, 2.40), Color(1.0, 0.72, 0.45), 6.5, 2.7, "BarDeckFront")
+	lamp(lights, Vector3(-2.6, 2.55, -1.60), Color(0.75, 0.58, 1.0), 6.0, 2.4, "BarDeckRear")
+	lamp(lights, Vector3(-4.2, 2.35, 5.15), Color(1.0, 0.58, 0.72), 4.5, 2.1, "MillStWash")
+	lamp(lights, Vector3(-2.5, 1.45, 5.20), STAIR_WARM, 3.6, 1.8, "BarEntranceStairLight")
+	lamp(lights, Vector3(-2.5, 1.45, -3.95), STAIR_WARM, 3.6, 1.8, "BarNorthStairLight")
+
+	# Zone 3 & 4: Holodeck & Step-Up Booths (iconic pink/magenta/red ceiling wash from default.jpg!)
+	lamp(lights, Vector3(3.6, 2.72, 5.40), Color(1.0, 0.46, 0.72), 7.0, 3.2, "HolodeckPinkWashA")
+	lamp(lights, Vector3(2.8, 2.72, 2.40), Color(0.95, 0.36, 0.76), 7.2, 3.4, "HolodeckPinkWashB")
+	lamp(lights, Vector3(3.8, 2.72, -0.50), Color(0.88, 0.44, 0.82), 6.8, 2.8, "BoothsWashA")
+	lamp(lights, Vector3(3.8, 2.72, -3.00), Color(0.76, 0.40, 0.95), 6.5, 2.7, "BoothsWashB")
+
+	# Zone 5: Dance Floor UV/Blue/Magenta Wash, Left Art/Nebula Wall, DJ Booth & Stage
+	lamp(lights, Vector3(-0.2, 3.70, -6.50), UV_MAGENTA, 11.5, 4.2, "DanceFloorUVFront")
+	lamp(lights, Vector3(-0.2, 3.70, -10.20), Color(0.46, 0.38, 1.0), 11.0, 3.8, "DanceFloorUVRear")
+	lamp(lights, Vector3(-4.9, 2.00, -6.80), COOL_WHITE, 4.2, 2.1, "LeftArtLightA")
+	lamp(lights, Vector3(-4.9, 2.00, -9.60), COOL_WHITE, 4.2, 2.1, "LeftArtLightB")
+	lamp(lights, Vector3(-5.1, 2.95, -8.10), Color(1.0, 0.34, 0.16), 5.6, 3.2, "LeftNebulaGlow")
+	lamp(lights, Vector3(3.6, 2.45, -6.30), WARM, 4.8, 2.4, "DJConsoleLight")
+	lamp(lights, Vector3(3.2, 3.25, -6.50), Color(0.35, 0.62, 1.0), 6.2, 3.0, "DJBoothCanopyLight")
+	lamp(lights, Vector3(5.2, 2.20, -10.15), RED, 3.2, 1.4, "EastExitRedGlow")
+	lamp(lights, Vector3(4.9, 1.80, -12.35), Color(0.28, 0.56, 1.0), 4.2, 1.8, "StageRightBlueWash")
+
+	# Stage lighting rig
+	lamp(lights, Vector3(-1.8, 3.55, -13.90), Color(1.0, 0.86, 0.68), 8.5, 7.2, "StageWashL")
+	lamp(lights, Vector3(1.8, 3.55, -13.90), Color(0.96, 0.52, 0.90), 8.5, 6.8, "StageWashR")
+	stage_spot(lights, Vector3(-2.1, 3.60, -11.95), Vector3(-1.2, 0.91, -14.6), Color(1.0, 0.88, 0.72), "StageSpotL")
+	stage_spot(lights, Vector3(2.1, 3.60, -11.95), Vector3(1.2, 0.91, -14.6), Color(0.95, 0.58, 0.95), "StageSpotR")
+	stage_spot(lights, Vector3(0.0, 3.60, -14.85), Vector3(0.0, 0.91, -13.3), Color(0.85, 0.92, 1.0), "StageSpotC")
+
+func stage_spot(parent: Node, from: Vector3, to: Vector3, c: Color, node_name: String) -> void:
+	var s := SpotLight3D.new()
+	s.name = node_name
+	s.light_color = c
+	s.light_energy = 15.0
+	s.spot_range = 8.5
+	s.spot_angle = 46.0
+	s.spot_attenuation = 0.8
+	parent.add_child(s)
+	s.position = from
+	s.look_at(to, Vector3.UP)
+
+# ---------- Player, HUD & View Teleport ----------
+
+func make_walker() -> void:
+	var pawn := Walker.new()
+	pawn.name = "Walker"
+	pawn.position = Walker.SPAWN
+	var shape := CapsuleShape3D.new()
+	shape.radius = 0.28
+	shape.height = 1.74
+	var collider := CollisionShape3D.new()
+	collider.shape = shape
+	collider.position.y = 0.87
+	pawn.add_child(collider)
+	var camera := Camera3D.new()
+	camera.position.y = Views.EYE_HEIGHT
+	camera.fov = Views.FOV
+	camera.current = true
+	pawn.add_child(camera)
+	pawn.camera = camera
+	add_child(pawn)
+	player = pawn
+
+func make_hud() -> void:
+	var hud := CanvasLayer.new()
+	hud.name = "HUD"
+	add_child(hud)
+	hud_panel = ColorRect.new()
+	hud_panel.color = Color(0.035, 0.044, 0.084, 0.84)
+	hud_panel.position = Vector2(18, 18)
+	hud_panel.size = Vector2(1090, 74)
+	hud_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(hud_panel)
+
+	location = Label.new()
+	location.position = Vector2(30, 24)
+	location.add_theme_color_override("font_color", CYAN)
+	location.add_theme_font_size_override("font_size", 21)
+	location.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(location)
+
+	help_label = Label.new()
+	help_label.text = "Click look • WASD walk • E/R-Click move table • Wheel/Q/Z rotate • F2 plan • 1-6 inside • 7-0 street • F3-F7 shops"
+	help_label.position = Vector2(30, 56)
+	help_label.add_theme_font_size_override("font_size", 14)
+	help_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(help_label)
+
+	var plan_layer := CanvasLayer.new()
+	plan_layer.layer = 10
+	add_child(plan_layer)
+	var plan := FloorPlan.new()
+	plan.name = "FloorPlanV2"
+	plan.venue = self
+	plan_layer.add_child(plan)
+
+func apply_pose(pose_name: String) -> void:
+	if not Views.POSES.has(pose_name):
+		return
+	var view: Dictionary = Views.POSES[pose_name]
+	player.position = view.feet
+	player.velocity = Vector3.ZERO
+	player.rotation.y = deg_to_rad(view.yaw_deg)
+	player.camera.rotation.x = deg_to_rad(view.pitch_deg)
+	player.camera.fov = view.get("fov", Views.FOV)
+
+func _unhandled_key_input(e: InputEvent) -> void:
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.physical_keycode == KEY_H:
+			hud_visible = not hud_visible
+			hud_panel.visible = hud_visible
+			location.visible = hud_visible
+			help_label.visible = hud_visible
+			return
+		var idx := -1
+		if e.physical_keycode >= KEY_1 and e.physical_keycode <= KEY_9:
+			idx = e.physical_keycode - KEY_1
+		elif e.physical_keycode == KEY_0:
+			idx = 9
+		elif e.physical_keycode >= KEY_F3 and e.physical_keycode <= KEY_F7:
+			idx = 10 + (e.physical_keycode - KEY_F3)
+		if idx >= 0 and idx < Views.KEYS.size():
+			apply_pose(Views.KEYS[idx])
+
+func _process(_delta: float) -> void:
+	if player == null or location == null:
+		return
+	var p := player.position
+	var zone := "YORK STREET"
+	if p.x > 16.0 and p.x < 26.0 and p.z < 12.0:
+		zone = "YORK STREET"
+	elif p.z < 12.6 and p.z >= Z_FRONT and p.x > -6.5 and p.x < 6.5:
+		zone = "27 YORK ST STOREFRONT"
+	elif p.z < Z_FRONT and p.x > -11.0 and p.x < 6.5:
+		if p.x < X_LEFT:
+			zone = "BASEMENT WASHROOMS (UNDER NEIGHBORING BUILDING)"
+		elif p.z > 8.10 and p.x > -3.65 and p.x < 1.25:
+			zone = "ENTRANCE VESTIBULE  /  ATM  /  TICKETS"
+		elif p.z > 5.40 and p.x <= 1.35:
+			zone = "CENTRAL LOBBY  /  COAT CHECK"
+		elif p.x < -0.62 and p.z <= 5.40 and p.z >= -4.40 and p.y > 0.25:
+			zone = "RAISED BAR DECK (LEFT)"
+		elif p.x >= 1.30 and p.z <= 7.60 and p.z >= 1.50 and p.y > 0.25:
+			zone = "THE HOLODECK (RAISED RIGHT)"
+		elif p.x >= 1.70 and p.z < 1.50 and p.z >= -4.40 and p.y > 0.25:
+			zone = "STEP-UP BOOTH BAYS (RIGHT)"
+		elif p.z >= -4.40:
+			zone = "CENTER LOUNGE WALKWAY"
+		elif p.z <= -11.80 and p.x > -3.50 and p.x < 3.50 and p.y > 0.55:
+			zone = "MAIN STAGE"
+		elif p.x > 2.10 and p.z < -4.55 and p.z > -9.15 and p.y > 0.25:
+			zone = "ANGLED DJ BOOTH"
+		elif p.x < -4.15 and p.z < -4.40 and p.z > -11.30:
+			zone = "LEFT BENCHES  /  NEBULA ART WALL"
+		else:
+			zone = "DANCE FLOOR"
+	location.text = "ZAPHOD'S REVISITED   /   " + zone
